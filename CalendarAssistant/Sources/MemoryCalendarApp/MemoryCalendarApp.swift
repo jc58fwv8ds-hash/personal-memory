@@ -17,6 +17,7 @@ struct CalendarWorkspaceView: View {
     @State private var mode = Mode.days
     @State private var relay: RelayFolderWatcher?
     @State private var daySession: DaySession?
+    @AppStorage("replacementLines") private var replacementLines = ""
     enum Mode: String, CaseIterable { case days = "日ごと", day = "一日の記憶", calendar = "ファイルから" }
     @StateObject private var nearby = NearbyChunkReceiver(root: FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/PersonalMemoryCalendar/ReceivedChunks"))
@@ -49,6 +50,10 @@ struct CalendarWorkspaceView: View {
                         }
                         DisclosureGroup("ローカルAIの設定") {
                             TextField("モデル", text: $session.model).textFieldStyle(.roundedBorder)
+                            Text("固有名詞の置き換え(1行に「誤 → 正」)。書き起こしの表示と清書に使い、元の書き起こしは変えません。")
+                                .font(.caption).foregroundStyle(.secondary)
+                            TextEditor(text: $replacementLines).font(.body.monospaced()).frame(height: 90)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
                             Text("Ollamaの127.0.0.1:11434だけに接続します。モデルがなければ自動ダウンロードせず停止します。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }

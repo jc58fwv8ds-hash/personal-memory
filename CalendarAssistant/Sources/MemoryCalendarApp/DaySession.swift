@@ -14,16 +14,26 @@ import SessionDomain
     private(set) var transcribedByDay: [Date: Int] = [:]
     var message = "日付を押すと、その日の録音をまとめて扱えます。"
     private(set) var busy = false
-    private(set) var progress: (done: Int, total: Int)?
+    var progress: (done: Int, total: Int)?
     var pendingSave: UUID?
     var confirmingDelete = false
+    var confirmingRetranscribe = false
     private var operation: Task<Void, Never>?
     private let transcripts: DayTranscriptBook
     private let suggestionBook: DaySuggestionBook
-    private let transcriber = FileTranscriber()
+    private let transcriber = WholePieceTranscriber()
+    /// How each piece of the selected day was transcribed and whether words may be missing (2026-10-27).
+    var coverage: [String: PieceTranscription] = [:]
+    let coverageDirectory: URL
+    /// The day's readable record, written by the local model next to the transcripts (2026-10-28).
+    let cleanBook: DayCleanBook
+    var clean = DayClean()
+    var showClean = true
     private let calendarWriter = CalendarWriter()
     private let notes = NotesWriter()
-    private let recordings: RecordingWorkspace
+    let recordings: RecordingWorkspace
+    /// The selected day played as one recording and written out as one file (2026-11-01).
+    let audio = DayAudio()
     let receiver: NearbyChunkReceiver
 
     init(receiver: NearbyChunkReceiver) {
@@ -33,6 +43,8 @@ import SessionDomain
         transcripts = DayTranscriptBook(directory: base.appendingPathComponent("DayTranscripts"), calendar: .current)
         suggestionBook = DaySuggestionBook(directory: base.appendingPathComponent("DaySuggestions"), calendar: .current)
         recordings = RecordingWorkspace(root: base.appendingPathComponent("Recordings"))
+        coverageDirectory = base.appendingPathComponent("DayCoverage")
+        cleanBook = DayCleanBook(directory: base.appendingPathComponent("DayClean"), calendar: .current)
     }
 
     var days: [RecordingDay<SessionChunkReceipt>] {
@@ -41,7 +53,7 @@ import SessionDomain
 
     var day: RecordingDay<SessionChunkReceipt>? { days.first { $0.day == selected } }
 
-    var transcriptText: String { DayTranscriptBook.text(of: transcript, timeZone: .current) }
+    var transcriptText: String { ReplacementDictionary.apply(DayTranscriptBook.text(of: transcript, timeZone: .current), Self.replacements).text }
 
     func audioDeleted(_ day: RecordingDay<SessionChunkReceipt>) -> Bool {
         day.pieces.allSatisfy { receiver.isRetired($0.chunkID) }
@@ -60,6 +72,8 @@ import SessionDomain
         do {
             transcript = try transcripts.load(day: day)
             suggestions = try suggestionBook.load(day: day)
+            coverage = loadCoverage(day)
+            clean = (try? cleanBook.load(day: day)) ?? DayClean()
             message = suggestions.isEmpty ? "「この日を文字起こし」を押すと、この日の録音をすべてMac内で文字起こしします。"
                 : "保存したい項目を確かめて、カレンダーかメモに保存してください。"
         } catch {
@@ -69,11 +83,29 @@ import SessionDomain
     }
 
     /// Transcribes every piece of the day that has no text yet. Stopping keeps what was done; pressing again continues.
-    func transcribeDay() {
+    /// Pieces whose transcript looks short for the speech in them.
+    var suspectPieces: [SessionChunkReceipt] {
+        (day?.pieces ?? []).filter { coverage[$0.chunkID.uuidString].map { $0.status == .needsReview || ($0.status == nil && $0.suspect) } == true }
+    }
+
+    /// Pieces transcribed by a less accurate method than the best one on this Mac.
+    var legacyPieces: Int {
+        guard let day else { return 0 }
+        return day.pieces.filter { transcript.pieces[$0.chunkID.uuidString] != nil
+            && coverage[$0.chunkID.uuidString]?.method != Self.bestMethod }.count
+    }
+
+    /// The most accurate recognizer on this Mac (eval/asr, 2026-11-01): pieces written by another can be redone.
+    static var bestMethod: String { LocalRecognizer.first?.rawValue ?? "speech-transcriber" }
+
+    /// `again`: transcribe every piece with audio, replacing earlier text (the older method dropped words).
+    func transcribeDay(again: Bool = false) {
         guard let day else { return }
         let pieces = day.pieces.filter { !receiver.isRetired($0.chunkID) }
         run { [self] in
-            let missing = Set(try transcripts.missing(pieces.map(\.chunkID), day: day.day))
+            // 2026-11-01: redoing skips the pieces the user corrected by hand.
+            let missing = again ? Set(try transcripts.redoable(pieces.map(\.chunkID), day: day.day))
+                : Set(try transcripts.missing(pieces.map(\.chunkID), day: day.day))
             let todo = pieces.filter { missing.contains($0.chunkID) }
             guard !todo.isEmpty else { message = "この日の録音はすべて文字起こし済みです。"; return }
             var failed = 0
@@ -84,22 +116,27 @@ import SessionDomain
                 let left = index == 0 ? "" : "・残り約\(Int(Date().timeIntervalSince(began) / Double(index) * Double(todo.count - index) / 60) + 1)分"
                 message = "Mac内で文字起こししています(\(index + 1)/\(todo.count)\(left))。録音は外部へ送りません。"
                 do {
-                    let text = try await transcriber.transcribe(receiver.audioURL(for: piece))
-                    transcript = try transcripts.record(Self.clockLines(text, start: piece.start), piece: piece.chunkID,
-                                                        start: piece.start, day: day.day)
+                    let result = try await transcriber.transcribe(receiver.audioURL(for: piece), start: piece.start)
+                    transcript = try transcripts.record(result.text, piece: piece.chunkID, start: piece.start, day: day.day)
+                    var saved = result; saved.text = ""
+                    coverage[piece.chunkID.uuidString] = saved
+                    try saveCoverage(day.day)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failed += 1 }
             }
             refreshCounts()
-            message = failed == 0 ? "この日の文字起こしができました。「項目に分けて提案」を押すと、カレンダーとメモの候補を作ります。"
-                : "\(todo.count - failed)件を文字起こしし、\(failed)件はできませんでした。もう一度押すと残りだけやり直します。"
+            let suspects = suspectPieces.count
+            message = (failed == 0 ? "この日の文字起こしができました。" : "\(todo.count - failed)件を文字起こしし、\(failed)件はできませんでした。もう一度押すと残りだけやり直します。")
+                + (suspects > 0 ? "話していた時間のわりに文字の少ない区切りが\(suspects)件あります(取りこぼしの疑い)。" : "")
+                + (failed == 0 ? "「項目に分けて提案」でカレンダーとメモの候補を作れます。" : "")
         }
     }
 
     /// The local model sorts the day's transcript into calendar events and memos, an hour or so at a time.
     func suggest(model: String) {
         guard let day else { return }
-        let batches = LocalItemService.batches(of: transcriptText)
+        // The readable record has fewer mishearings: suggest from it when the day has one (2026-10-28).
+        let batches = LocalItemService.batches(of: cleanText.isEmpty ? transcriptText : cleanText)
         guard !batches.isEmpty else { message = "文字起こしされた言葉がありません。先に文字起こししてください。"; return }
         run { [self] in
             var added = 0, skipped = 0, failed = 0
@@ -168,48 +205,13 @@ import SessionDomain
         }
     }
 
-    /// Moves the day's audio on this Mac to the Trash. Transcript, suggestions and receipts stay; the iPhone and the
-    /// shared folder keep their copies.
-    func deleteAudio() {
-        guard let day else { return }
-        run { [self] in
-            let ids = Set(day.pieces.map(\.chunkID))
-            let moved = try receiver.retireAudio(of: ids)
-            // The older single-recording screen may have kept its own copy of these pieces.
-            for hash in Set(day.pieces.map(\.recordingHash)) {
-                if let copy = try? recordings.audioURL(hash), FileManager.default.fileExists(atPath: copy.path) {
-                    try FileManager.default.trashItem(at: copy, resultingItemURL: nil)
-                }
-            }
-            // 2026-10-27: the shared folder's copies go to the Trash too, and a mark tells the iPhone to delete its own.
-            let shared = try shareDeletions(day.pieces.map(\.chunkID))
-            message = "この日の音声をゴミ箱に移しました(このMac \(moved)件、共有フォルダ \(shared)件)。iPhoneのコピーは、iPhoneのアプリが次に開いたときに消えます。文字起こしと候補は残っています。"
-        }
-    }
-
-    /// Pieces deleted on this Mac before deletions reached the shared folder (the Mac app of 2026-10-26 deleted only its
-    /// own copy): mark them now so the iPhone deletes its copy too. Called when the screen opens.
-    func shareEarlierDeletions() {
-        let done = Set(UserDefaults.standard.stringArray(forKey: Self.sharedKey) ?? [])
-        let pending = receiver.savedChunks.map(\.chunkID).filter { receiver.isRetired($0) && !done.contains($0.uuidString) }
-        guard !pending.isEmpty else { return }
+    /// Saves the user's correction of one piece; it is kept when the day is transcribed again (2026-11-01).
+    func saveEdit(_ piece: SessionChunkReceipt, text: String) {
+        guard let day, !busy else { return }
         do {
-            let moved = try shareDeletions(pending)
-            message = "以前このMacで削除した音声\(pending.count)件を、共有フォルダ(\(moved)件)とiPhoneからも消すようにしました。"
-        } catch { message = "以前削除した音声を共有フォルダに伝えられませんでした。\(error.localizedDescription)" }
-    }
-
-    private static let sharedKey = "retiredShared"
-
-    /// Moves the shared folder's copies to the Trash and leaves the marks the iPhone reads; remembers what was shared.
-    private func shareDeletions(_ ids: [UUID]) throws -> Int {
-        guard let path = UserDefaults.standard.string(forKey: "relayFolderPath") else { return 0 }
-        let moved = try RelayFolder.retire(ids, in: URL(fileURLWithPath: path, isDirectory: true)) {
-            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
-        }
-        let done = Set(UserDefaults.standard.stringArray(forKey: Self.sharedKey) ?? []).union(ids.map(\.uuidString))
-        UserDefaults.standard.set(Array(done), forKey: Self.sharedKey)
-        return moved
+            transcript = try transcripts.record(text, piece: piece.chunkID, start: piece.start, day: day.day, edited: true)
+            message = "\(piece.start.formatted(date: .omitted, time: .shortened))からの書き起こしを直しました。「書き起こしをやり直す」でも上書きしません。清書は「清書を作る」で作り直せます。"
+        } catch { message = "直した文を保存できませんでした。\(error.localizedDescription)" }
     }
 
     func cancel() { operation?.cancel() }
@@ -229,20 +231,20 @@ import SessionDomain
         return lines.joined(separator: "\n")
     }
 
-    private func mark(_ item: ItemSuggestion, _ state: ItemSuggestion.State) throws {
+    func mark(_ item: ItemSuggestion, _ state: ItemSuggestion.State) throws {
         guard let day else { return }
         var changed = item
         changed.state = state
         suggestions = try suggestionBook.update(changed, day: day.day)
     }
 
-    private func persist(_ item: ItemSuggestion) {
+    func persist(_ item: ItemSuggestion) {
         guard let day else { return }
         do { suggestions = try suggestionBook.update(item, day: day.day) }
         catch { message = "変更を保存できませんでした。\(error.localizedDescription)" }
     }
 
-    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+    func run(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
         operation = Task { [self] in

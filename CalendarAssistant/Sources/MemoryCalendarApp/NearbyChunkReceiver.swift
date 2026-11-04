@@ -101,6 +101,10 @@ extension NearbyChunkReceiver: MCSessionDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         let receipt = try workspace.importChunk(audio: temporary, metadata: chunk)
+        // The whole chunk record (audio seconds written, how it ended) next to the receipt, for SessionAudit (2026-10-29).
+        let records = workspace.root.appendingPathComponent("Chunks", isDirectory: true)
+        try? FileManager.default.createDirectory(at: records, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(chunk).write(to: records.appendingPathComponent(chunk.chunkID.uuidString + ".json"), options: .atomic)
         latestChunk = ReceivedChunk(audioURL: audioURL(for: receipt), startedAt: chunk.start)
         savedChunks = try workspace.receipts()
         receivedCount = savedChunks.count
@@ -115,6 +119,12 @@ extension NearbyChunkReceiver: MCSessionDelegate {
     }
 
     func isRetired(_ chunkID: UUID) -> Bool { workspace.isRetired(chunkID) }
+
+    /// The Watch's record of a piece, when it arrived after 2026-10-29.
+    func chunkRecord(_ chunkID: UUID) -> RecordingSession.Chunk? {
+        let url = workspace.root.appendingPathComponent("Chunks/\(chunkID.uuidString).json")
+        return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(RecordingSession.Chunk.self, from: $0) }
+    }
 
     func audioURL(for receipt: SessionChunkReceipt) -> URL {
         workspace.root.appendingPathComponent("Audio/\(receipt.recordingHash).m4a")

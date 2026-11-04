@@ -15,6 +15,16 @@ public enum WatchDelivery {
         }
     }
 
+    /// The user pressed 「iPhoneへ再送」 (2026-10-29): `force` sends every piece not in the queue now, ignoring
+    /// `resendAfter`; the iPhone absorbs duplicates by chunk ID and checksum, and losing audio is worse than resending.
+    public static func toSend(local: [UUID], outstanding: Set<UUID>, sentAt: [UUID: Date], now: Date,
+                              resendAfter: TimeInterval, force: Bool) -> [UUID] {
+        guard force else {
+            return toSend(local: local, outstanding: outstanding, sentAt: sentAt, now: now, resendAfter: resendAfter)
+        }
+        return local.filter { !outstanding.contains($0) }
+    }
+
     /// The pieces the iPhone acknowledged with the same checksum as this Watch's record, sorted by `uuidString`.
     public static func deletable(acknowledged: [String: String], local: [UUID: String]) -> [UUID] {
         var result: [UUID] = []

@@ -8,7 +8,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     try ItemSuggestionDecoder.decode(Data(json.utf8), transcript: transcript)
 }
 
-@Test func calendarAndMemoItemsAreRead() throws {
+@Test fileprivate func calendarAndMemoItemsAreRead() throws {
     let result = try decode("""
     {"items":[
      {"kind":"calendar","title":"歯医者","body":"","sourceQuote":"明日の10時から歯医者に行く","start":"2026-10-27T10:00:00+09:00","end":"2026-10-27T11:00:00+09:00"},
@@ -23,7 +23,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(result.items.allSatisfy { $0.state == .suggested })
 }
 
-@Test func aQuoteNotInTheTranscriptDropsThatItemOnly() throws {
+@Test fileprivate func aQuoteNotInTheTranscriptDropsThatItemOnly() throws {
     let result = try decode("""
     {"items":[
      {"kind":"memo","title":"作り話","body":"","sourceQuote":"そんなことは言っていない"},
@@ -34,11 +34,11 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(result.skipped == 1)
 }
 
-@Test func notJSONIsAnInvalidAnswer() {
+@Test fileprivate func notJSONIsAnInvalidAnswer() {
     #expect(throws: ItemSuggestionDecoder.InvalidAnswer.self) { try decode("はい、まとめました") }
 }
 
-@Test func holdoutUnknownKindsAndBadTitlesAreSkipped() throws {
+@Test fileprivate func holdoutUnknownKindsAndBadTitlesAreSkipped() throws {
     let long = String(repeating: "あ", count: 201)
     let result = try decode("""
     {"items":[
@@ -54,7 +54,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(result.items[0].sourceQuote == "牛乳と卵")
 }
 
-@Test func holdoutMemosNeverKeepTimes() throws {
+@Test fileprivate func holdoutMemosNeverKeepTimes() throws {
     let result = try decode("""
     {"items":[{"kind":"memo","title":"買い物","sourceQuote":"牛乳と卵","start":"2026-10-27T10:00:00+09:00","end":"2026-10-27T11:00:00+09:00"}]}
     """)
@@ -62,7 +62,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(result.items[0].body == "")
 }
 
-@Test func holdoutUnusableTimesAreLeftForTheUserNotGuessed() throws {
+@Test fileprivate func holdoutUnusableTimesAreLeftForTheUserNotGuessed() throws {
     let result = try decode("""
     {"items":[
      {"kind":"calendar","title":"a","sourceQuote":"歯医者","start":"2026-10-27T10:00:00+09:00","end":null},
@@ -77,7 +77,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(result.items[4].start != nil && result.items[4].end != nil)
 }
 
-@Test func holdoutRepeatedItemsAreKeptOnce() throws {
+@Test fileprivate func holdoutRepeatedItemsAreKeptOnce() throws {
     let item = #"{"kind":"memo","title":"買い物","body":"","sourceQuote":"牛乳と卵"}"#
     let other = #"{"kind":"calendar","title":"買い物","body":"","sourceQuote":"牛乳と卵"}"#
     let result = try decode(#"{"items":["# + [item, item, other].joined(separator: ",") + "]}")
@@ -86,7 +86,7 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(Set(result.items.map(\.id)).count == 2)
 }
 
-@Test func holdoutTooLargeOrTooManyIsAnInvalidAnswer() {
+@Test fileprivate func holdoutTooLargeOrTooManyIsAnInvalidAnswer() {
     let many = (0..<41).map { _ in #"{"kind":"memo","title":"t","sourceQuote":"牛乳"}"# }.joined(separator: ",")
     #expect(throws: ItemSuggestionDecoder.InvalidAnswer.self) { try decode(#"{"items":["# + many + "]}") }
     let big = Data((#"{"items":[],"pad":""# + String(repeating: "x", count: 70_000) + #""}"#).utf8)
@@ -94,12 +94,12 @@ fileprivate func decode(_ json: String) throws -> ItemSuggestionDecoder.Decoded 
     #expect(throws: ItemSuggestionDecoder.InvalidAnswer.self) { try decode(#"{"events":[]}"#) }
 }
 
-@Test func holdoutAnItemThatIsNotAnObjectIsSkipped() throws {
+@Test fileprivate func holdoutAnItemThatIsNotAnObjectIsSkipped() throws {
     let result = try decode(#"{"items":["memo", 3, {"kind":"memo","title":"企画","sourceQuote":"企画書のアイデア"}]}"#)
     #expect(result.items.count == 1)
     #expect(result.skipped == 2)
 }
 
-@Test func holdoutAnEmptyListIsFine() throws {
+@Test fileprivate func holdoutAnEmptyListIsFine() throws {
     #expect(try decode(#"{"items":[]}"#) == ItemSuggestionDecoder.Decoded(items: [], skipped: 0))
 }

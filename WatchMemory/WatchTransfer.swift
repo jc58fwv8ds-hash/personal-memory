@@ -15,6 +15,8 @@ final class WatchTransfer: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var headline = ""
     @Published private(set) var detail = ""
     @Published private(set) var updatedAt: Date?
+    /// What the iPhone's microphone is doing, as it last said.
+    @Published private(set) var phoneStatus = ""
     private var lastFailure: String?
     private static let sentKey = "watchSentAt"
     private let resendAfter: TimeInterval = 6 * 3600
@@ -53,8 +55,9 @@ final class WatchTransfer: NSObject, ObservableObject, WCSessionDelegate {
             let outstanding = Set(WCSession.default.outstandingFileTransfers.compactMap {
                 ($0.file.metadata?["captureID"] as? String).flatMap(UUID.init(uuidString:))
             })
+            // The user's press sends everything not confirmed yet, without the 6-hour wait (2026-10-29).
             let send = WatchDelivery.toSend(local: pieces.map(\.id), outstanding: outstanding, sentAt: sentAt,
-                                            now: Date(), resendAfter: resendAfter)
+                                            now: Date(), resendAfter: resendAfter, force: pressedByUser)
             let byID = Dictionary(uniqueKeysWithValues: pieces.map { ($0.id, $0.url) })
             for id in send {
                 guard let url = byID[id] else { continue }
@@ -187,7 +190,28 @@ final class WatchTransfer: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    /// Starts or stops the iPhone's microphone with this one (2026-11-04). A message wakes the iPhone app; the queued copy
+    /// is for when the iPhone cannot be reached at this moment, and the iPhone ignores it once it is old.
+    func tellPhone(record: Bool) {
+        guard WCSession.default.activationState == .activated else { return }
+        let command: [String: Any] = ["phoneRecord": record, "sentAt": Date()]
+        if WCSession.default.isReachable {
+            WCSession.default.sendMessage(command, replyHandler: nil) { _ in WCSession.default.transferUserInfo(command) }
+        } else {
+            WCSession.default.transferUserInfo(command)
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let text = message["phoneStatus"] as? String else { return }
+        Task { @MainActor [weak self] in self?.phoneStatus = text }
+    }
+
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        if let text = userInfo["phoneStatus"] as? String {
+            Task { @MainActor [weak self] in self?.phoneStatus = text }
+            return
+        }
         guard let saved = userInfo["saved"] as? [String: String] else { return }
         Task { @MainActor [weak self] in self?.deleteSaved(saved) }
     }

@@ -11,6 +11,8 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
+<key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>NSMicrophoneUsageDescription</key><string>Watch と同じ時間を iPhone のマイクでも録音するために使います。</string>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSupportsIndirectInputEvents</key><true/>
 <key>NSLocalNetworkUsageDescription</key>

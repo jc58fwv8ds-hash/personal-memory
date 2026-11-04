@@ -79,12 +79,17 @@ private struct DayButton: View {
 private struct DayDetail: View {
     @Bindable var session: DaySession
     let day: RecordingDay<SessionChunkReceipt>
+    var receiver: NearbyChunkReceiver { session.receiver }
     let model: String
     @State private var showDismissed = false
+    @State private var editing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(day.day, format: .dateTime.year().month().day().weekday()).font(.title2.weight(.medium))
+            if !session.audioDeleted(day) {
+                DayAudioBar(audio: session.audio, day: day)
+            }
             HStack(spacing: 10) {
                 Button("この日を文字起こし", systemImage: "text.word.spacing") { session.transcribeDay() }
                     .buttonStyle(.borderedProminent)
@@ -97,17 +102,66 @@ private struct DayDetail: View {
                     Button("止める") { session.cancel() }
                 }
             }
+            ForEach(session.auditNotes, id: \.self) { note in
+                Label(note, systemImage: "waveform.badge.exclamationmark").foregroundStyle(.red).font(.callout)
+            }
+            if session.legacyPieces > 0 || !session.suspectPieces.isEmpty {
+                HStack(alignment: .top) {
+                    Label((session.legacyPieces > 0 ? "より正確な方式で書き起こし直せる区切りが\(session.legacyPieces)件あります(このMacで最も正確な方式: \(DaySession.bestMethod == "speech-transcriber" ? "Appleの音声認識" : DaySession.bestMethod)、話者の区別つき)。" : "")
+                          + (session.suspectPieces.isEmpty ? "" : "話していた時間のわりに文字が少ない区切り: " + session.suspectPieces.map { $0.start.formatted(date: .omitted, time: .shortened) }.joined(separator: "、")),
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+                    Spacer()
+                    Button("書き起こしをやり直す…") { session.confirmingRetranscribe = true }.disabled(session.busy || session.audioDeleted(day))
+                }
+            }
             if let progress = session.progress {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
             }
             Text(session.message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .padding().background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             if !session.transcriptText.isEmpty {
-                DisclosureGroup("この日の文字起こし") {
-                    ScrollView {
-                        Text(session.transcriptText).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 220).padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+                // 2026-10-28: the readable record next to the transcript; the transcript is always kept.
+                HStack {
+                    Picker("表示", selection: $session.showClean) {
+                        Text("清書").tag(true)
+                        Text("元の書き起こし").tag(false)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                    Spacer()
+                    Button("書き起こしを直す…", systemImage: "pencil") { editing = true }.disabled(session.busy)
+                    if session.piecesWithoutClean > 0 {
+                        Button("清書を作る(\(session.piecesWithoutClean)区切り)", systemImage: "text.badge.checkmark") { session.makeClean(model: model) }
+                            .disabled(session.busy)
+                    }
                 }
+                TextField("この日の場面(例: 職場の会議、自分は準備の担当)。清書のAIに伝えます", text: Binding(
+                    get: { session.sceneNote }, set: { session.sceneNote = $0 }))
+                    .textFieldStyle(.roundedBorder).font(.callout)
+                let shown = session.showClean ? session.cleanText : session.transcriptText
+                ScrollView {
+                    if shown.isEmpty {
+                        Text("まだ清書がありません。「清書を作る」を押すと、ローカルAIが10分ごとに読める文に整えます(1区切り1〜2分)。")
+                            .frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.secondary)
+                    } else {
+                        // 2026-11-01: the time at the head of a line plays the day from that minute.
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(Array(shown.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                                if !session.audioDeleted(day), let clock = LineTime.clock(of: line, day: day.day, calendar: .current) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                        Button(String(line.prefix(7))) { session.audio.play(from: clock) }
+                                            .buttonStyle(.link).monospacedDigit().help("この時刻から再生")
+                                        Text(String(line.dropFirst(8))).textSelection(.enabled)
+                                    }
+                                } else if line.hasPrefix(TranscriptAssembler.alternativeMark) {
+                                    // Another recognizer's hearing (AltHearing): set apart so it is not read as the transcript.
+                                    Text(line).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                                        .help("別のモデルの聞き取り。行の時刻を押して聞いて確かめられます")
+                                } else {
+                                    Text(line).textSelection(.enabled)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.frame(height: 320).padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
             }
             let open = session.suggestions.filter { $0.state != .dismissed }
             if !open.isEmpty { Text("保存の候補").font(.headline) }
@@ -133,13 +187,18 @@ private struct DayDetail: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("この日の音声").font(.headline)
                     Text(session.audioDeleted(day) ? "このMacからは削除済みです(文字起こしと候補は残っています)。"
-                         : "文字起こしの後は、この日の音声をMac・共有フォルダ・iPhoneから削除できます。")
+                         : DaySession.hasSharedFolder ? "文字起こしの後は、この日の音声をMac・共有フォルダ・iPhoneから削除できます。"
+                         : "文字起こしの後は、この日の音声をこのMacから削除できます(共有フォルダが無いため、iPhoneのコピーは残ります)。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("この日の音声を削除…", systemImage: "trash", role: .destructive) { session.confirmingDelete = true }
                     .disabled(session.busy || session.audioDeleted(day))
             }
+        }
+        .sheet(isPresented: $editing) { TranscriptEditSheet(session: session, day: day, shown: $editing) }
+        .task(id: day.day) {
+            await session.audio.load(day: day.day, pieces: day.pieces.map { ($0.chunkID, $0.start, receiver.audioURL(for: $0)) })
         }
         .alert(saveTitle, isPresented: Binding(get: { session.pendingSave != nil }, set: { if !$0 { session.pendingSave = nil } }),
                presenting: session.pendingSave) { id in
@@ -148,13 +207,19 @@ private struct DayDetail: View {
         } message: { id in
             Text(saveSummary(id))
         }
+        .alert("この日の書き起こしをやり直しますか?", isPresented: $session.confirmingRetranscribe) {
+            Button("やり直す") { session.transcribeDay(again: true) }
+            Button("やめる", role: .cancel) {}
+        } message: {
+            Text("音声が残っている区切りを、このMacで最も正確な方式ですべて書き起こし直し、今の書き起こしを置き換えます。処理はすべてこのMacの中です。候補と清書は残ります(清書は「清書を作る」で作り直せます)。")
+        }
         .alert("この日の音声を削除しますか?", isPresented: $session.confirmingDelete) {
             Button("ゴミ箱に移す", role: .destructive) { session.deleteAudio() }
             Button("やめる", role: .cancel) {}
         } message: {
-            let left = day.pieces.count - (session.transcribedByDay[day.day] ?? 0)
-            Text((left > 0 ? "まだ文字起こししていない録音が\(left)件あります。削除すると、このMacでは文字起こしできなくなります。\n\n" : "")
-                 + "\(day.day.formatted(date: .abbreviated, time: .omitted))の音声を、このMacと共有フォルダからゴミ箱に移し、iPhoneのコピーも消します(Watchからは保存の確認後にすでに消えています)。文字起こしと候補は残ります。")
+            Text(DeletionNotice.confirmation(day: day.day.formatted(date: .abbreviated, time: .omitted),
+                                             untranscribed: day.pieces.count - (session.transcribedByDay[day.day] ?? 0),
+                                             sharedFolder: DaySession.hasSharedFolder))
         }
     }
 
@@ -168,72 +233,5 @@ private struct DayDetail: View {
             return "\(item.title)\n\(start.formatted(date: .abbreviated, time: .shortened)) 〜 \(end.formatted(date: .omitted, time: .shortened))\n\nmacOSの設定に従うカレンダーに追加します。既存の予定は読み取りません。"
         }
         return "\(item.title)\n\n「メモ」アプリに新しいメモを1つ作ります。既存のメモは読み取らず、変更もしません。初回はmacOSが操作の許可を確認します。"
-    }
-}
-
-private struct SuggestionCard: View {
-    let item: ItemSuggestion
-    let update: (ItemSuggestion) -> Void
-    let save: () -> Void
-    let dismiss: () -> Void
-
-    private func field(_ path: WritableKeyPath<ItemSuggestion, String>) -> Binding<String> {
-        Binding(get: { item[keyPath: path] }, set: { var edited = item; edited[keyPath: path] = $0; update(edited) })
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker("保存先", selection: Binding(get: { item.kind }, set: { kind in
-                    var edited = item; edited.kind = kind
-                    if kind == .memo { edited.start = nil; edited.end = nil }
-                    update(edited)
-                })) {
-                    Label("カレンダー", systemImage: "calendar").tag(ItemSuggestion.Kind.calendar)
-                    Label("メモ", systemImage: "note.text").tag(ItemSuggestion.Kind.memo)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
-                Spacer()
-                switch item.state {
-                case .saved: Label("保存済み", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                case .saving: Label("保存できたか確かめてください(二重保存を防ぐため止めています)", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).font(.caption)
-                default: EmptyView()
-                }
-            }
-            TextField("件名", text: field(\.title)).font(.title3.weight(.semibold))
-            TextField("内容", text: field(\.body), axis: .vertical).lineLimit(1...4)
-            Label(item.sourceQuote, systemImage: "quote.bubble").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            if item.kind == .calendar {
-                if let start = item.start, let end = item.end {
-                    HStack {
-                        DatePicker("開始", selection: Binding(get: { start }, set: { var e = item; e.start = $0; update(e) }))
-                        DatePicker("終了", selection: Binding(get: { end }, set: { var e = item; e.end = $0; update(e) }))
-                    }
-                } else {
-                    HStack {
-                        Label("録音では日時がはっきりしませんでした。", systemImage: "questionmark.circle").foregroundStyle(.orange)
-                        Button("日時を入れる") {
-                            var edited = item
-                            let next = Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
-                            edited.start = next; edited.end = next.addingTimeInterval(3600); update(edited)
-                        }
-                    }
-                }
-            }
-            if item.state == .suggested {
-                HStack {
-                    Button("不要", action: dismiss)
-                    Spacer()
-                    Button(item.kind == .calendar ? "カレンダーに保存…" : "メモに保存…", action: save)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(item.title.trimmingCharacters(in: .whitespaces).isEmpty
-                                  || (item.kind == .calendar && (item.start == nil || item.end == nil || item.end! <= item.start!)))
-                }
-            }
-        }
-        .textFieldStyle(.roundedBorder)
-        .padding(16).background(.background, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
-        .disabled(item.state != .suggested)
     }
 }

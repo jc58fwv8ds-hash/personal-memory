@@ -91,6 +91,25 @@ final class WatchCaptureReceiver: NSObject, ObservableObject, WCSessionDelegate 
         }
     }
 
+    /// The Watch's start and stop for the iPhone's microphone (PhoneCapture); the answer goes back to the Watch's screen.
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let record = message["phoneRecord"] as? Bool else { return }
+        Task { @MainActor in
+            PhoneCapture.shared.onStatus = { text in
+                WCSession.default.transferUserInfo(["phoneStatus": text])
+                if WCSession.default.isReachable { WCSession.default.sendMessage(["phoneStatus": text], replyHandler: nil, errorHandler: nil) }
+            }
+            PhoneCapture.shared.watchAsked(record: record)
+        }
+    }
+
+    /// The same command when the iPhone could not be reached at once; an old one is not acted on.
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let record = userInfo["phoneRecord"] as? Bool, let sent = userInfo["sentAt"] as? Date,
+              Date().timeIntervalSince(sent) < 120 else { return }
+        Task { @MainActor in PhoneCapture.shared.watchAsked(record: record) }
+    }
+
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) {

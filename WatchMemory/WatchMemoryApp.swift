@@ -25,6 +25,10 @@ private struct WatchCaptureView: View {
                     .accessibilityIdentifier("watch-recordings")
                 }
                 Text(recorder.status).font(.caption)
+                if !transfer.phoneStatus.isEmpty { Text(transfer.phoneStatus).font(.caption2).foregroundStyle(.secondary) }
+                if recorder.leftovers > 0 {
+                    Text("途中で終わった録音 \(recorder.leftovers)件(Watchに残しています)").font(.caption2).foregroundStyle(.orange)
+                }
                 Button(recorder.wantsRecording || recorder.isBusy ? "停止して残す" : "録音する") {
                     if recorder.wantsRecording || recorder.isBusy { recorder.stop() }
                     else { Task { await recorder.start() } }
@@ -48,5 +52,7 @@ private struct WatchCaptureView: View {
             .padding(.horizontal, 6)
         }
         .onChange(of: recorder.lastRecording) { _, _ in transfer.sendPending() }
+        .onChange(of: recorder.wantsRecording) { _, wants in transfer.tellPhone(record: wants) }
+        .task { await recorder.restoreAfterLaunch() }
     }
 }

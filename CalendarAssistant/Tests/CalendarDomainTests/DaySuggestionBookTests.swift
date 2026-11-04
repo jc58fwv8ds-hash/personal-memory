@@ -20,7 +20,7 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     ItemSuggestion(kind: .memo, title: title, body: "", sourceQuote: quote)
 }
 
-@Test func mergedSuggestionsAreSavedAndLoaded() throws {
+@Test fileprivate func mergedSuggestionsAreSavedAndLoaded() throws {
     let book = book()
     let items = [memo("買い物", quote: "牛乳と卵"), memo("企画", quote: "通知を夜に")]
     #expect(try book.merge(items, day: at(26, 9)) == items)
@@ -28,7 +28,7 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     #expect(FileManager.default.fileExists(atPath: book.directory.appendingPathComponent("2026-10-26.suggestions.json").path))
 }
 
-@Test func aSuggestionFromTheSameWordsIsNotAddedTwice() throws {
+@Test fileprivate func aSuggestionFromTheSameWordsIsNotAddedTwice() throws {
     let book = book()
     let first = memo("買い物", quote: "牛乳と卵")
     try book.merge([first], day: at(26, 9))
@@ -36,7 +36,7 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     #expect(again.map(\.title) == ["買い物", "企画"])
 }
 
-@Test func updateReplacesByID() throws {
+@Test fileprivate func updateReplacesByID() throws {
     let book = book()
     var item = memo("買い物", quote: "牛乳と卵")
     try book.merge([item], day: at(26, 9))
@@ -45,11 +45,11 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     #expect(try book.load(day: at(26, 9))[0].state == .dismissed)
 }
 
-@Test func holdoutNothingSavedIsEmpty() throws {
+@Test fileprivate func holdoutNothingSavedIsEmpty() throws {
     #expect(try book().load(day: at(26, 9)).isEmpty)
 }
 
-@Test func holdoutDismissedAndEditedItemsSurviveAskingAgain() throws {
+@Test fileprivate func holdoutDismissedAndEditedItemsSurviveAskingAgain() throws {
     let book = book()
     var dismissed = memo("買い物", quote: "牛乳と卵")
     var edited = ItemSuggestion(kind: .calendar, title: "歯医者", body: "", sourceQuote: "10時から歯医者")
@@ -61,19 +61,19 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     #expect(again == [dismissed, edited])
 }
 
-@Test func holdoutTheSameWordsAsAnotherKindAreStillAdded() throws {
+@Test fileprivate func holdoutTheSameWordsAsAnotherKindAreStillAdded() throws {
     let book = book()
     try book.merge([memo("歯医者", quote: "10時から歯医者")], day: at(26, 9))
     let result = try book.merge([ItemSuggestion(kind: .calendar, title: "歯医者", body: "", sourceQuote: "10時から歯医者")], day: at(26, 9))
     #expect(result.map(\.kind) == [.memo, .calendar])
 }
 
-@Test func holdoutRepeatsWithinOneMergeAreAddedOnce() throws {
+@Test fileprivate func holdoutRepeatsWithinOneMergeAreAddedOnce() throws {
     let result = try book().merge([memo("a", quote: "同じ言葉"), memo("b", quote: "同じ言葉")], day: at(26, 9))
     #expect(result.map(\.title) == ["a"])
 }
 
-@Test func holdoutUpdatingAnUnknownIDThrowsAndChangesNothing() throws {
+@Test fileprivate func holdoutUpdatingAnUnknownIDThrowsAndChangesNothing() throws {
     let book = book()
     let item = memo("買い物", quote: "牛乳と卵")
     try book.merge([item], day: at(26, 9))
@@ -81,7 +81,7 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
     #expect(try book.load(day: at(26, 9)) == [item])
 }
 
-@Test func holdoutDaysAreSeparateAndAnUnreadableFileThrows() throws {
+@Test fileprivate func holdoutDaysAreSeparateAndAnUnreadableFileThrows() throws {
     let book = book()
     try book.merge([memo("26日", quote: "a")], day: at(26, 9))
     try book.merge([memo("25日", quote: "a")], day: at(25, 23))
@@ -93,7 +93,7 @@ fileprivate func memo(_ title: String, quote: String) -> ItemSuggestion {
 }
 
 /// Added after the run (2026-10-27): the generated file name followed the Mac's time zone, not the calendar's.
-@Test func holdoutTheFileNameUsesTheCalendarsTimeZone() throws {
+@Test fileprivate func holdoutTheFileNameUsesTheCalendarsTimeZone() throws {
     var utc = Calendar(identifier: .gregorian)
     utc.timeZone = TimeZone(identifier: "UTC")!
     let book = DaySuggestionBook(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), calendar: utc)

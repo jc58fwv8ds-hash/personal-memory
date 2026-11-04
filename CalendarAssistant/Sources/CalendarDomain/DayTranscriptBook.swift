@@ -4,7 +4,9 @@ import Foundation
 public struct PieceTranscript: Codable, Equatable, Sendable {
     public var start: Date
     public var text: String
-    public init(start: Date, text: String) { self.start = start; self.text = text }
+    /// True when the user corrected the text by hand (2026-11-01); nil for recognizer output and older files.
+    public var edited: Bool?
+    public init(start: Date, text: String, edited: Bool? = nil) { self.start = start; self.text = text; self.edited = edited }
 }
 
 /// A whole day's transcript, kept piece by piece so a long day can be transcribed in several sittings (2026-10-26).
@@ -37,12 +39,12 @@ public struct DayTranscriptBook: Sendable {
         return try JSONDecoder().decode(DayTranscript.self, from: data)
     }
 
-    /// Saves one piece's text (trimmed) and returns the day's transcript.
+    /// Saves one piece's text (trimmed) and returns the day's transcript. `edited`: the user corrected it by hand.
     @discardableResult
-    public func record(_ text: String, piece: UUID, start: Date, day: Date) throws -> DayTranscript {
+    public func record(_ text: String, piece: UUID, start: Date, day: Date, edited: Bool = false) throws -> DayTranscript {
         var transcript = try load(day: day)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        transcript.pieces[piece.uuidString] = PieceTranscript(start: start, text: trimmed)
+        transcript.pieces[piece.uuidString] = PieceTranscript(start: start, text: trimmed, edited: edited ? true : nil)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(transcript)
         try data.write(to: fileURL(day: day), options: .atomic)
@@ -53,6 +55,12 @@ public struct DayTranscriptBook: Sendable {
     public func missing(_ pieces: [UUID], day: Date) throws -> [UUID] {
         let transcript = try load(day: day)
         return pieces.filter { transcript.pieces[$0.uuidString] == nil }
+    }
+
+    /// The pieces a new transcription may overwrite: every given piece except those the user corrected, in order.
+    public func redoable(_ pieces: [UUID], day: Date) throws -> [UUID] {
+        let transcript = try load(day: day)
+        return pieces.filter { transcript.pieces[$0.uuidString]?.edited != true }
     }
 
     /// The day's text for reading and for the local model: "[HH:mm] text" per piece, oldest first.
@@ -66,9 +74,18 @@ public struct DayTranscriptBook: Sendable {
             if lhs.value.start != rhs.value.start { return lhs.value.start < rhs.value.start }
             return lhs.key < rhs.key
         }
+        let hasOwnTimestamp = { (text: String) -> Bool in
+            let chars = Array(text)
+            guard chars.count >= 9 else { return false }
+            guard chars[0] == "[", chars[3] == ":", chars[6] == "]", chars[7] == " " else { return false }
+            return chars[1].isNumber && chars[2].isNumber && chars[4].isNumber && chars[5].isNumber
+        }
         return sorted
             .filter { !$0.value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            .map { "[\(formatter.string(from: $0.value.start))] \($0.value.text)" }
+            .map { piece -> String in
+                if hasOwnTimestamp(piece.value.text) { return piece.value.text }
+                return "[\(formatter.string(from: piece.value.start))] \(piece.value.text)"
+            }
             .joined(separator: "\n")
     }
 }

@@ -2,7 +2,8 @@ import Foundation
 import AVFoundation
 import CryptoKit
 
-/// All mutable recording state belongs to AudioWorkQueue, never the UI executor.
+/// All mutable recording state belongs to AudioWorkQueue, never the UI executor. Used on the Watch and, from 2026-11-04, on
+/// the iPhone as a second microphone for the same moments (kept apart from the Watch's pieces; see PhoneCapture).
 ///
 /// 2026-10-27: the microphone runs without a break for the whole recording (AVAudioEngine input tap) and only the file
 /// changes every 10 minutes. The earlier AVAudioRecorder version stopped and restarted the recorder at each piece; with
@@ -20,6 +21,11 @@ final class WatchRecordingEngine: NSObject, @unchecked Sendable {
     private var configurationObserver: (any NSObjectProtocol)?
     private var directory: URL?
     private let chunkDuration: TimeInterval = 600
+    #if os(iOS)
+    private static let bitRate = 64000   // the iPhone records at 48 kHz, where 32 kbps would lose the voice the comparison is for
+    #else
+    private static let bitRate = 32000
+    #endif
 
     func start(directory: URL, cancellation: RecordingCancellation,
                receive: @escaping @Sendable (Event) -> Void) {
@@ -29,7 +35,13 @@ final class WatchRecordingEngine: NSObject, @unchecked Sendable {
             do {
                 guard !cancellation.isCancelled else { throw CancellationError() }
                 let audioSession = AVAudioSession.sharedInstance()
+                #if os(iOS)
+                // Beside whatever else is playing (.record would stop the user's music), from the iPhone's own microphone.
+                try audioSession.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker])
+                try? audioSession.setPreferredInput(audioSession.availableInputs?.first { $0.portType == .builtInMic })
+                #else
                 try audioSession.setCategory(.record, mode: .default)
+                #endif
                 try audioSession.setActive(true)
                 guard !cancellation.isCancelled else { throw CancellationError() }
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -112,7 +124,7 @@ final class WatchRecordingEngine: NSObject, @unchecked Sendable {
         let url = directory.appendingPathComponent(UUID().uuidString + ".pending.m4a")
         file = try AVAudioFile(forWriting: url, settings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32000
+            AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: Self.bitRate
         ], commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         fileURL = url
         framesInFile = 0
@@ -125,7 +137,7 @@ final class WatchRecordingEngine: NSObject, @unchecked Sendable {
         else { throw CocoaError(.fileReadCorruptFile) }
         let duration = Double(framesInFile) / sampleRate
         // Releasing the only reference finishes the file on watchOS 10, which has no close().
-        if #available(watchOS 11.0, *) { file?.close() }
+        if #available(watchOS 11.0, iOS 18.0, *) { file?.close() }
         file = nil
         fileURL = nil
         guard duration > 0 else {

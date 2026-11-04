@@ -29,6 +29,7 @@ struct PersonalMemoryApp: App {
                 NavigationStack {
                     if let directory = try? CaptureAudioInbox.defaultDirectory() {
                         RecordingsView(directory: directory, refreshToken: watchReceiver.receivedCount)
+                            .safeAreaInset(edge: .top) { PhoneCaptureSection() }
                     } else {
                         ContentUnavailableView("録音の保存先を開けません", systemImage: "exclamationmark.folder")
                     }

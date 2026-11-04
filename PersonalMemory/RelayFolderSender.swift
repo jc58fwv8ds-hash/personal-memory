@@ -13,6 +13,7 @@ final class RelayFolderSender: ObservableObject {
     @Published private(set) var sentCount = 0
     private static let key = "relayFolderBookmark"
     private static let sentKey = "relayFolderSent"
+    private static let phoneSentKey = "relayFolderPhoneSent"
     private var sent: Set<String>
 
     init() {
@@ -41,6 +42,7 @@ final class RelayFolderSender: ObservableObject {
         let access = folder.startAccessingSecurityScopedResource()
         defer { if access { folder.stopAccessingSecurityScopedResource() } }
         do {
+            sendPhonePieces(into: folder)
             let inbox = SessionChunkInbox(directory: try CaptureAudioInbox.defaultDirectory().appendingPathComponent("Sessions"))
             var added = 0, failed = 0
             for piece in try inbox.pieces() where !sent.contains(piece.chunk.chunkID.uuidString) {
@@ -59,6 +61,17 @@ final class RelayFolderSender: ObservableObject {
             status = failed > 0 ? "\(failed)件を置けませんでした。次に開いたときにもう一度試します。"
                 : added > 0 ? "\(added)件をフォルダに置きました(合計\(sentCount)件)。" : "送る録音はすべてフォルダにあります(\(sentCount)件)。"
         } catch { status = "録音を送れませんでした。\(error.localizedDescription)" }
+    }
+
+    /// The iPhone's own pieces go to a subfolder, which the Mac's day record does not read (PhoneCapture). The iPhone keeps them.
+    private func sendPhonePieces(into folder: URL) {
+        let target = folder.appendingPathComponent(PhoneCapture.subfolder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        var sentPhone = Set(UserDefaults.standard.stringArray(forKey: Self.phoneSentKey) ?? [])
+        for piece in PhoneCapture.shared.pieces() where !sentPhone.contains(piece.chunk.chunkID.uuidString) {
+            if (try? RelayFolder.deposit(audio: piece.audio, chunk: piece.chunk, into: target)) != nil { sentPhone.insert(piece.chunk.chunkID.uuidString) }
+        }
+        UserDefaults.standard.set(Array(sentPhone), forKey: Self.phoneSentKey)
     }
 
     private func resolve() throws -> URL {

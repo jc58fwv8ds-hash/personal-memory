@@ -11,8 +11,15 @@ final class WatchRecorder: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var status = "録音できます"
     @Published private(set) var lastRecording: URL?
-    /// The user started recording and has not pressed stop; true also while waiting to resume.
-    @Published private(set) var wantsRecording = false
+    /// The user started recording and has not pressed stop; true also while waiting to resume. Kept across launches
+    /// (2026-11-01): if the app ends without the stop button (a crash, the system), opening it again resumes recording.
+    @Published private(set) var wantsRecording = false {
+        didSet { UserDefaults.standard.set(wantsRecording, forKey: Self.intentKey) }
+    }
+    /// Pieces left half-written (`.pending.m4a`) by an earlier launch. They are kept, not deleted: an AAC file not
+    /// closed may not open, and how to recover them is decided after looking at real ones.
+    @Published private(set) var leftovers = 0
+    private static let intentKey = "wantsRecording"
     private let engine = WatchRecordingEngine()
     private var cancellation: RecordingCancellation?
     private var requestID: UUID?
@@ -36,9 +43,26 @@ final class WatchRecorder: ObservableObject {
 
     static func directory() throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        #if os(iOS)
+        // The iPhone's own pieces: never mixed with the Watch's, which arrive in another folder and go on to the day record.
+        let directory = base.appendingPathComponent("PersonalMemory/PhoneRecordings", isDirectory: true)
+        #else
         let directory = base.appendingPathComponent("PersonalMemory/Recordings", isDirectory: true)
+        #endif
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    /// Called when the app opens: counts what an earlier launch left half-written and, if the user had not pressed
+    /// stop, starts recording again.
+    func restoreAfterLaunch() async {
+        if let directory = try? Self.directory(),
+           let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path), !isBusy {
+            leftovers = names.filter { $0.hasSuffix(".pending.m4a") }.count
+        }
+        guard UserDefaults.standard.bool(forKey: Self.intentKey), !wantsRecording, !isBusy else { return }
+        status = "前回の録音が停止ボタンを押さずに終わったので、録音を再開します。"
+        await start()
     }
 
     func start() async {
@@ -76,7 +100,7 @@ final class WatchRecorder: ObservableObject {
         waitingForPermission = false
         guard granted, !token.isCancelled else {
             if !granted { wantsRecording = false }
-            end(token.isCancelled ? "開始を中止しました。" : "マイクが許可されていません。Watchの設定を確認してください。")
+            end(token.isCancelled ? "開始を中止しました。" : "マイクが許可されていません。設定を確認してください。")
             return
         }
         do {

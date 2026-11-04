@@ -21,7 +21,7 @@ fileprivate func inbox(_ contents: [[UInt8]]) throws -> (SessionChunkInbox, URL,
     return (inbox, root.appendingPathComponent("Sessions/\(session.sessionID.uuidString)"), session.chunks)
 }
 
-@Test func removedAudioIsGoneAndTheRecordStays() throws {
+@Test fileprivate func removedAudioIsGoneAndTheRecordStays() throws {
     let (inbox, folder, chunks) = try inbox([[1], [2]])
     #expect(try inbox.removeAudio(of: [chunks[0].chunkID]) == 1)
     #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(chunks[0].chunkID.uuidString + ".m4a").path))
@@ -29,33 +29,33 @@ fileprivate func inbox(_ contents: [[UInt8]]) throws -> (SessionChunkInbox, URL,
     #expect(try inbox.pieces().map(\.chunk.chunkID) == [chunks[1].chunkID])
 }
 
-@Test func unknownPiecesRemoveNothing() throws {
+@Test fileprivate func unknownPiecesRemoveNothing() throws {
     let (inbox, _, _) = try inbox([[1]])
     #expect(try inbox.removeAudio(of: [UUID()]) == 0)
     #expect(try inbox.receiptCount() == 1)
 }
 
-@Test func holdoutRemovingTwiceCountsOnce() throws {
+@Test fileprivate func holdoutRemovingTwiceCountsOnce() throws {
     let (inbox, _, chunks) = try inbox([[1]])
     #expect(try inbox.removeAudio(of: [chunks[0].chunkID]) == 1)
     #expect(try inbox.removeAudio(of: [chunks[0].chunkID]) == 0)
 }
 
-@Test func holdoutSeveralPiecesAndOthersStay() throws {
+@Test fileprivate func holdoutSeveralPiecesAndOthersStay() throws {
     let (inbox, _, chunks) = try inbox([[1], [2], [3]])
     #expect(try inbox.removeAudio(of: [chunks[0].chunkID, chunks[2].chunkID]) == 2)
     #expect(try inbox.receiptCount() == 1)
     #expect(try inbox.pieces().map(\.chunk.chunkID) == [chunks[1].chunkID])
 }
 
-@Test func holdoutAnEmptyOrMissingInboxIsFine() throws {
+@Test fileprivate func holdoutAnEmptyOrMissingInboxIsFine() throws {
     let missing = SessionChunkInbox(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
     #expect(try missing.removeAudio(of: [UUID()]) == 0)
     let (inbox, _, _) = try inbox([[1]])
     #expect(try inbox.removeAudio(of: []) == 0)
 }
 
-@Test func holdoutAudioWithoutItsRecordIsNotTouched() throws {
+@Test fileprivate func holdoutAudioWithoutItsRecordIsNotTouched() throws {
     let (inbox, folder, _) = try inbox([[1]])
     let stray = UUID()
     try Data([9]).write(to: folder.appendingPathComponent(stray.uuidString + ".m4a"))
@@ -63,7 +63,7 @@ fileprivate func inbox(_ contents: [[UInt8]]) throws -> (SessionChunkInbox, URL,
     #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(stray.uuidString + ".m4a").path))
 }
 
-@Test func holdoutPiecesInDifferentSessionsAreFound() throws {
+@Test fileprivate func holdoutPiecesInDifferentSessionsAreFound() throws {
     let (first, firstFolder, a) = try inbox([[1]])
     // A second session in the same inbox.
     let root = firstFolder.deletingLastPathComponent()

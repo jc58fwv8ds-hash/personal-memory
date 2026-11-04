@@ -19,7 +19,7 @@ fileprivate func group(_ pieces: [Piece]) -> [RecordingDay<Piece>] {
     RecordingDays.group(pieces, calendar: tokyo(), start: \.start, end: \.end)
 }
 
-@Test func piecesOfOneDayBecomeOneDay() {
+@Test fileprivate func piecesOfOneDayBecomeOneDay() {
     let pieces = [Piece(name: "b", start: at(26, 8, 55), end: at(26, 9, 5)),
                   Piece(name: "a", start: at(26, 8, 45), end: at(26, 8, 55))]
     let days = group(pieces)
@@ -31,17 +31,17 @@ fileprivate func group(_ pieces: [Piece]) -> [RecordingDay<Piece>] {
     #expect(days[0].seconds == 1200)
 }
 
-@Test func newestDayFirst() {
+@Test fileprivate func newestDayFirst() {
     let days = group([Piece(name: "old", start: at(24, 10, 0), end: at(24, 10, 10)),
                       Piece(name: "new", start: at(26, 10, 0), end: at(26, 10, 10))])
     #expect(days.map { $0.pieces[0].name } == ["new", "old"])
 }
 
-@Test func nothingGivesNoDays() {
+@Test fileprivate func nothingGivesNoDays() {
     #expect(group([]).isEmpty)
 }
 
-@Test func holdoutAPieceAcrossMidnightBelongsToTheDayItStarted() {
+@Test fileprivate func holdoutAPieceAcrossMidnightBelongsToTheDayItStarted() {
     let days = group([Piece(name: "late", start: at(25, 23, 55), end: at(26, 0, 5)),
                       Piece(name: "morning", start: at(26, 7, 0), end: at(26, 7, 10))])
     #expect(days.map { $0.pieces.map(\.name) } == [["morning"], ["late"]])
@@ -49,7 +49,7 @@ fileprivate func group(_ pieces: [Piece]) -> [RecordingDay<Piece>] {
     #expect(days[1].seconds == 600)
 }
 
-@Test func holdoutTheCalendarsTimeZoneDecidesTheDay() {
+@Test fileprivate func holdoutTheCalendarsTimeZoneDecidesTheDay() {
     // 2026-10-26 08:00 in Tokyo is 2026-10-25 23:00 UTC.
     var utc = Calendar(identifier: .gregorian)
     utc.timeZone = TimeZone(identifier: "UTC")!
@@ -59,7 +59,7 @@ fileprivate func group(_ pieces: [Piece]) -> [RecordingDay<Piece>] {
     #expect(utc.component(.day, from: days[0].day) == 25)
 }
 
-@Test func holdoutAPieceEndingBeforeItStartsCountsAsZero() {
+@Test fileprivate func holdoutAPieceEndingBeforeItStartsCountsAsZero() {
     let days = group([Piece(name: "odd", start: at(26, 9, 0), end: at(26, 8, 50)),
                       Piece(name: "ok", start: at(26, 10, 0), end: at(26, 10, 10))])
     #expect(days[0].seconds == 600)
@@ -67,14 +67,14 @@ fileprivate func group(_ pieces: [Piece]) -> [RecordingDay<Piece>] {
     #expect(days[0].end == at(26, 10, 10))
 }
 
-@Test func holdoutSameStartKeepsTheGivenOrder() {
+@Test fileprivate func holdoutSameStartKeepsTheGivenOrder() {
     let days = group([Piece(name: "first", start: at(26, 9, 0), end: at(26, 9, 10)),
                       Piece(name: "second", start: at(26, 9, 0), end: at(26, 9, 5)),
                       Piece(name: "earlier", start: at(26, 8, 0), end: at(26, 8, 5))])
     #expect(days[0].pieces.map(\.name) == ["earlier", "first", "second"])
 }
 
-@Test func holdoutManyDaysAreAllKeptNewestFirst() {
+@Test fileprivate func holdoutManyDaysAreAllKeptNewestFirst() {
     let pieces = (20...26).reversed().map { Piece(name: "d\($0)", start: at($0, 12, 0), end: at($0, 12, 10)) }
     let days = group(pieces.shuffled())
     #expect(days.map { $0.pieces[0].name } == (20...26).reversed().map { "d\($0)" })

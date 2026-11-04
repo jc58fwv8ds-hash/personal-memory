@@ -10,7 +10,7 @@ fileprivate func emptyFolder() throws -> URL {
 
 fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeItem(at: url) }
 
-@Test func retiringTrashesTheSharedCopyAndLeavesAMark() throws {
+@Test fileprivate func retiringTrashesTheSharedCopyAndLeavesAMark() throws {
     let folder = try emptyFolder()
     let id = UUID()
     let piece = folder.appendingPathComponent(id.uuidString + ".pmchunk")
@@ -21,7 +21,7 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder) == [id])
 }
 
-@Test func aMarkIsClearedAfterTheIPhoneDeletedItsCopy() throws {
+@Test fileprivate func aMarkIsClearedAfterTheIPhoneDeletedItsCopy() throws {
     let folder = try emptyFolder()
     let id = UUID()
     try RelayFolder.retire([id], in: folder, trash: moveAway)
@@ -29,11 +29,11 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder).isEmpty)
 }
 
-@Test func aMissingFolderHasNoMarks() throws {
+@Test fileprivate func aMissingFolderHasNoMarks() throws {
     #expect(try RelayFolder.retiredMarks(in: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)).isEmpty)
 }
 
-@Test func holdoutAPieceAlreadyGoneIsStillMarked() throws {
+@Test fileprivate func holdoutAPieceAlreadyGoneIsStillMarked() throws {
     let folder = try emptyFolder()
     let id = UUID()
     var calls = 0
@@ -42,7 +42,7 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder) == [id])
 }
 
-@Test func holdoutRepeatedIDsAreHandledOnce() throws {
+@Test fileprivate func holdoutRepeatedIDsAreHandledOnce() throws {
     let folder = try emptyFolder()
     let id = UUID()
     try Data([1]).write(to: folder.appendingPathComponent(id.uuidString + ".pmchunk"))
@@ -51,7 +51,7 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(calls == 1)
 }
 
-@Test func holdoutTheMarkIsWrittenBeforeTheTrashSoAFailureStillReachesTheIPhone() throws {
+@Test fileprivate func holdoutTheMarkIsWrittenBeforeTheTrashSoAFailureStillReachesTheIPhone() throws {
     let folder = try emptyFolder()
     let id = UUID()
     try Data([1]).write(to: folder.appendingPathComponent(id.uuidString + ".pmchunk"))
@@ -60,7 +60,7 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder) == [id])
 }
 
-@Test func holdoutOnlyRegularUUIDMarksCountAndTheyAreSorted() throws {
+@Test fileprivate func holdoutOnlyRegularUUIDMarksCountAndTheyAreSorted() throws {
     let folder = try emptyFolder()
     let ids = (0..<3).map { _ in UUID() }
     try RelayFolder.retire(ids, in: folder, trash: moveAway)
@@ -71,14 +71,14 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder) == ids.sorted { $0.uuidString < $1.uuidString })
 }
 
-@Test func holdoutLowercaseMarksAreRead() throws {
+@Test fileprivate func holdoutLowercaseMarksAreRead() throws {
     let folder = try emptyFolder()
     let id = UUID()
     try Data().write(to: folder.appendingPathComponent(id.uuidString.lowercased() + ".retired"))
     #expect(try RelayFolder.retiredMarks(in: folder) == [id])
 }
 
-@Test func holdoutClearingAMissingMarkIsFineAndOthersStay() throws {
+@Test fileprivate func holdoutClearingAMissingMarkIsFineAndOthersStay() throws {
     let folder = try emptyFolder()
     let keep = UUID()
     try RelayFolder.retire([keep], in: folder, trash: moveAway)
@@ -86,7 +86,7 @@ fileprivate func moveAway(_ url: URL) throws { try FileManager.default.removeIte
     #expect(try RelayFolder.retiredMarks(in: folder) == [keep])
 }
 
-@Test func holdoutMarksDoNotLookLikePiecesToImport() throws {
+@Test fileprivate func holdoutMarksDoNotLookLikePiecesToImport() throws {
     let folder = try emptyFolder()
     try RelayFolder.retire([UUID()], in: folder, trash: moveAway)
     #expect(try RelayFolder.scan(folder, imported: []) == RelayFolder.Scan())

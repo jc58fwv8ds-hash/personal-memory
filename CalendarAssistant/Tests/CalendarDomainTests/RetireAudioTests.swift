@@ -26,7 +26,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     workspace.root.appendingPathComponent("Audio/\(receipt.recordingHash).m4a")
 }
 
-@Test func retiredAudioGoesToTheTrashAndTheReceiptStays() throws {
+@Test fileprivate func retiredAudioGoesToTheTrashAndTheReceiptStays() throws {
     let (workspace, receipts) = try workspace([[1], [2]])
     var trashed: [URL] = []
     let count = try workspace.retireAudio(of: [receipts[0].chunkID]) { url in
@@ -40,13 +40,13 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     #expect(FileManager.default.fileExists(atPath: audio(workspace, receipts[1]).path))
 }
 
-@Test func aMissingAudioThatWasNotRetiredIsStillCorrupt() throws {
+@Test fileprivate func aMissingAudioThatWasNotRetiredIsStillCorrupt() throws {
     let (workspace, receipts) = try workspace([[1]])
     try FileManager.default.removeItem(at: audio(workspace, receipts[0]))
     #expect(throws: (any Error).self) { try workspace.receipts() }
 }
 
-@Test func holdoutAudioSharedWithAKeptPieceIsNotTrashed() throws {
+@Test fileprivate func holdoutAudioSharedWithAKeptPieceIsNotTrashed() throws {
     let (workspace, receipts) = try workspace([[7], [7], [8]])
     var trashed: [URL] = []
     let count = try workspace.retireAudio(of: [receipts[0].chunkID, receipts[2].chunkID]) { url in
@@ -58,7 +58,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     #expect(try workspace.receipts() == receipts)
 }
 
-@Test func holdoutRetiringTwiceOrUnknownIDsTrashesNothingMore() throws {
+@Test fileprivate func holdoutRetiringTwiceOrUnknownIDsTrashesNothingMore() throws {
     let (workspace, receipts) = try workspace([[1]])
     try workspace.retireAudio(of: [receipts[0].chunkID]) { try FileManager.default.removeItem(at: $0) }
     var calls = 0
@@ -67,7 +67,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     #expect(!workspace.isRetired(UUID()))
 }
 
-@Test func holdoutAFailedTrashLeavesTheAudioListedAndUsable() throws {
+@Test fileprivate func holdoutAFailedTrashLeavesTheAudioListedAndUsable() throws {
     let (workspace, receipts) = try workspace([[1]])
     struct NoTrash: Error {}
     #expect(throws: NoTrash.self) { try workspace.retireAudio(of: [receipts[0].chunkID]) { _ in throw NoTrash() } }
@@ -75,7 +75,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     #expect(try workspace.receipts() == receipts)
 }
 
-@Test func holdoutReimportingARetiredPieceKeepsItsAudioDeleted() throws {
+@Test fileprivate func holdoutReimportingARetiredPieceKeepsItsAudioDeleted() throws {
     let (workspace, receipts) = try workspace([[1]])
     try workspace.retireAudio(of: [receipts[0].chunkID]) { try FileManager.default.removeItem(at: $0) }
     // The shared folder offers the same piece again.
@@ -88,7 +88,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
     #expect(!FileManager.default.fileExists(atPath: audio(workspace, receipts[0]).path))
 }
 
-@Test func holdoutRetiredPiecesSurviveANewWorkspaceValue() throws {
+@Test fileprivate func holdoutRetiredPiecesSurviveANewWorkspaceValue() throws {
     let (workspace, receipts) = try workspace([[1], [2]])
     try workspace.retireAudio(of: Set(receipts.map(\.chunkID))) { try FileManager.default.removeItem(at: $0) }
     let reopened = SessionChunkWorkspace(root: workspace.root)
@@ -97,7 +97,7 @@ fileprivate func audio(_ workspace: SessionChunkWorkspace, _ receipt: SessionChu
 }
 
 /// Added after the run (2026-10-27): audio shared only by retired pieces must go too, now or when the last one is retired.
-@Test func holdoutSharedAudioGoesWhenEveryPieceUsingItIsRetired() throws {
+@Test fileprivate func holdoutSharedAudioGoesWhenEveryPieceUsingItIsRetired() throws {
     let (together, pair) = try workspace([[5], [5]])
     #expect(try together.retireAudio(of: Set(pair.map(\.chunkID))) { try FileManager.default.removeItem(at: $0) } == 1)
     #expect(!FileManager.default.fileExists(atPath: audio(together, pair[0]).path))

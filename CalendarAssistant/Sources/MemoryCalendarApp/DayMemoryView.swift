@@ -22,8 +22,8 @@ struct DayMemoryView: View {
             }
             Text(session.message).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .padding().background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-            if session.recordings.count > session.transcribedCount {
-                Text("文字起こしがまだの録音は、「予定」の画面で文字起こしするとまとめに入ります。")
+            if session.recordings.count + session.pieces.count > session.transcribedCount || session.pieces.isEmpty {
+                Text("Watchの録音は「日ごと」の画面で文字起こしすると、ここでまとめられます。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if session.moments.isEmpty {

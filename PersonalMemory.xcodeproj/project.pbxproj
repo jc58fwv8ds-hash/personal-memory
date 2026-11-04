@@ -63,6 +63,7 @@
 		A20000000000000000000003 /* WatchMemory */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = WatchMemory; sourceTree = "<group>"; };
 		A30000000000000000000001 /* SharedAudio */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SharedAudio; sourceTree = "<group>"; };
 		A30000000000000000000002 /* SessionDomain */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SessionDomain; sourceTree = "<group>"; };
+		A30000000000000000000003 /* SharedCapture */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = SharedCapture; sourceTree = "<group>"; };
 		D00000000000000000000002 /* PersonalMemory */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (J00000000000000000000001 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = PersonalMemory; sourceTree = "<group>"; };
 		D00000000000000000000003 /* PersonalMemoryTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = PersonalMemoryTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -94,6 +95,7 @@
 				A20000000000000000000003 /* WatchMemory */,
 				A30000000000000000000001 /* SharedAudio */,
 				A30000000000000000000002 /* SessionDomain */,
+				A30000000000000000000003 /* SharedCapture */,
 				D00000000000000000000004 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -129,6 +131,7 @@
 			fileSystemSynchronizedGroups = (
 				A30000000000000000000001 /* SharedAudio */,
 				A30000000000000000000002 /* SessionDomain */,
+				A30000000000000000000003 /* SharedCapture */,
 				D00000000000000000000002 /* PersonalMemory */,
 			);
 			name = PersonalMemory;
@@ -190,6 +193,7 @@
 				A20000000000000000000003 /* WatchMemory */,
 				A30000000000000000000001 /* SharedAudio */,
 				A30000000000000000000002 /* SessionDomain */,
+				A30000000000000000000003 /* SharedCapture */,
 			);
 			name = WatchMemory;
 			productName = WatchMemory;
@@ -324,6 +328,7 @@
 		A20000000000000000000006 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Personal Memory";
@@ -344,6 +349,7 @@
 		A20000000000000000000007 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Personal Memory";

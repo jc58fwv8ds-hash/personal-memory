@@ -13,13 +13,28 @@ public enum RelayFolder {
     }
 
     /// Puts one received piece into the folder as `<chunkID>.pmchunk`; returns that file.
+    /// A file already there counts only when it unpacks (checksum) to the same chunk; otherwise it is replaced
+    /// (2026-11-01: a half-written or damaged file used to be reported as delivered).
     public static func deposit(audio: URL, chunk: RecordingSession.Chunk, into folder: URL) throws -> URL {
+        let manager = FileManager.default
         let destination = folder.appendingPathComponent(chunk.chunkID.uuidString + ".pmchunk", isDirectory: false)
         var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: destination.path, isDirectory: &isDirectory), !isDirectory.boolValue {
+        guard manager.fileExists(atPath: destination.path, isDirectory: &isDirectory) else {
+            try ChunkTransferBundle.pack(audio: audio, chunk: chunk, destination: destination)
             return destination
         }
-        try ChunkTransferBundle.pack(audio: audio, chunk: chunk, destination: destination)
+        guard !isDirectory.boolValue else { throw CocoaError(.fileWriteFileExists) }
+        let temporary = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: temporary, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: temporary) }
+        let probeAudio = temporary.appendingPathComponent("probe", isDirectory: false)
+        do {
+            let existing = try ChunkTransferBundle.unpack(bundle: destination, audioDestination: probeAudio)
+            if existing == chunk { return destination }
+        } catch {}
+        let staged = temporary.appendingPathComponent(chunk.chunkID.uuidString + ".pmchunk", isDirectory: false)
+        try ChunkTransferBundle.pack(audio: audio, chunk: chunk, destination: staged)
+        try manager.replaceItemAt(destination, withItemAt: staged)
         return destination
     }
 

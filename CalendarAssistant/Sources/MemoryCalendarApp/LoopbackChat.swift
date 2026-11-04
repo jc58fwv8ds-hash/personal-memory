@@ -2,9 +2,9 @@ import Foundation
 
 /// One JSON-mode chat with the local Ollama on 127.0.0.1 only: no redirects, no proxy, a capped answer.
 enum LoopbackChat {
-    static func json(system: String, user: String, model: String, maxTokens: Int = 2048) async throws -> String {
+    static func json(system: String, user: String, model: String, maxTokens: Int = 2048, timeout: TimeInterval = 180) async throws -> String {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:11434/api/chat")!)
-        request.httpMethod = "POST"; request.timeoutInterval = 180
+        request.httpMethod = "POST"; request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model, "stream": false, "think": false, "format": "json",
@@ -12,7 +12,7 @@ enum LoopbackChat {
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]]
         ])
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = 190
+        config.timeoutIntervalForResource = timeout + 10
         config.connectionProxyDictionary = [:]
         let session = URLSession(configuration: config, delegate: LoopbackOnlyDelegate(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
