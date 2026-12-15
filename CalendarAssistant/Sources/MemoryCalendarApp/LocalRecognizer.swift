@@ -23,8 +23,9 @@ import CalendarDomain
 /// Haas stays only as the fallback when Cohere is not on this Mac. Whether Haas also serves as the readable
 /// record's second opinion or as a hearer for AltHearing is undecided (2026-12-15), so neither is wired up:
 /// the readable record's second opinion stays Apple's recognizer, as it was when Haas wrote the transcript,
-/// and no alternative hearing is written. The speaker detector is unchanged (its model is not on this Mac
-/// at the time of writing, so no speaker labels are written either way).
+/// and no alternative hearing is written. The speaker detector is unchanged; its model was re-fetched on
+/// 2026-12-15 (`speech pull nemotron-3-diarization`, SHA-256 checked by speech.cpp) after it was found missing,
+/// so speaker labels are written again. The VAD that cuts the parts is speech.cpp's Silero (SpeechParts).
 /// Models are looked up in ~/Models/whisper and in speech.cpp's own cache; nothing is downloaded here.
 enum LocalRecognizer: String {
     case cohere = "cohere-transcribe-2.0"

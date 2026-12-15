@@ -62,3 +62,14 @@ fileprivate func levels(_ loud: [Range<Int>], count: Int) -> [Float] {
     #expect(SpeechIslands.islands(levels: [], threshold: -45, bridgeFrames: 5).isEmpty)
     #expect(SpeechIslands.segments([], levels: [], padFrames: 6, joinGapFrames: 10, minFrames: 150, maxFrames: 300).isEmpty)
 }
+
+@Test fileprivate func vadRegionsParseSpeechCppText() {
+    let output = "/tmp/piece.wav\t76.866\t77.182\n/tmp/piece.wav\t424.898\t425.374\n"
+    #expect(SpeechIslands.vadRegions(output, frames: 6000) == [768..<772, 4248..<4254])
+}
+
+@Test fileprivate func holdoutVadRegionsSkipBrokenLinesAndClampToThePiece() {
+    let output = "noise\n/tmp/piece.wav\t599.95\t601.2\n/tmp/piece.wav\t10\t9\n/tmp/piece.wav\tx\t12\n"
+    #expect(SpeechIslands.vadRegions(output, frames: 6000) == [5999..<6000])
+    #expect(SpeechIslands.vadRegions("", frames: 6000).isEmpty)
+}

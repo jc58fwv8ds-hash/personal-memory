@@ -6,6 +6,22 @@ import Foundation
 /// valleys when longer (WhisperX), gave 13.8% and kept 3.3% on continuous reading. Islands can come from the level
 /// (`islands`) or from a voice detector such as Silero VAD.
 public enum SpeechIslands {
+    /// Speech regions from speech.cpp's `vad --format text` (one "FILE<TAB>START<TAB>END" line per region, seconds)
+    /// as 100 ms frames, kept within `frames`. Lines that do not parse are skipped (2026-12-15).
+    public static func vadRegions(_ output: String, frames: Int) -> [Range<Int>] {
+        var regions: [Range<Int>] = []
+        for line in output.components(separatedBy: "\n").flatMap({ $0.components(separatedBy: "\r") }).filter({ !$0.isEmpty }) {
+            let fields = line.components(separatedBy: "\t")
+            guard fields.count == 3,
+                  let start = Double(fields[1]), let end = Double(fields[2]),
+                  start.isFinite, end.isFinite, end > start, start >= 0
+            else { continue }
+            let range = Int(start * 10)..<min(frames, Int((end * 10).rounded(.up)))
+            if !range.isEmpty { regions.append(range) }
+        }
+        return regions
+    }
+
     /// Ranges of frames at or above `threshold`; a dip of at most `bridgeFrames` frames does not end an island.
     public static func islands(levels: [Float], threshold: Float, bridgeFrames: Int) -> [Range<Int>] {
         let bridge = max(0, bridgeFrames)

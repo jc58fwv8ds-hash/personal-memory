@@ -3,7 +3,7 @@
 Apple Watch で一日の出来事を録音し、iPhone を経由して Mac に渡し、**Mac の中のローカル AI** で「読み返せる一日の記憶」にまとめるアプリです。
 
 - **利用料はかかりません。** 文字起こしは Mac の中の音声認識(speech.cpp)、清書と要約は Mac のローカルモデル(Ollama)で行います。クラウドの AI や API キーは使いません。
-- **日本語に対応しています。** 文字起こしは日本語の認識モデル parakeet-tdt_ctc-0.6b-ja を使い、Haas-ja-v1.0 を二つ目の意見にします。どちらも無い Mac では macOS の日本語の認識を使います(下の「必要なもの」)。
+- **日本語に対応しています。** 文字起こしは Cohere Transcribe 2 (2B) を使い、無い Mac では parakeet-tdt_ctc-0.6b-ja、Haas-ja-v1.0 の順に代わりを使います。どれも無い Mac では macOS の日本語の認識を使います(下の「必要なもの」)。
 - **録音は、あなたの端末と、あなたが選んだ共有フォルダにだけ置かれます。** このアプリのサーバーはありません。共有フォルダに iCloud Drive を選んだ場合は、録音が Apple の iCloud を通ります。
 
 ## 構成
@@ -31,7 +31,7 @@ Apple Watch で一日の出来事を録音し、iPhone を経由して Mac に�
 
 - Xcode 26 以降、iOS 17 / watchOS 10 / macOS 14 以降
 - Mac で AI を使う場合: [Ollama](https://ollama.com) と日本語に強いモデル(既定は Qwen3.8-27B の Q4_K_M。アプリの「ローカルAIの設定」で変えられます)
-- Mac で正確に文字起こしする場合: [speech.cpp](https://github.com/nyosegawa/speech.cpp) 0.10.0 を `~/Tools/speech.cpp-0.10.0/` に置き、`speech pull parakeet-tdt_ctc-0.6b-ja`、`speech pull haas-ja-v1.0`、`speech pull nemotron-3-diarization` でモデルを取得します(話し声の検出には Homebrew の whisper.cpp と Silero VAD のモデル `~/Models/whisper/ggml-silero-v5.1.2.bin`)。無ければ macOS の認識を使います
+- Mac で正確に文字起こしする場合: [speech.cpp](https://github.com/nyosegawa/speech.cpp) 0.14.0 を `~/Tools/speech.cpp-0.14.0/` に置き、`speech pull cohere-transcribe-2.0` でモデルを取得します(代わりの認識には `speech pull parakeet-tdt_ctc-0.6b-ja`、`speech pull haas-ja-v1.0`、話者の聞き分けには `speech pull nemotron-3-diarization`。話し声の検出には `speech pull silero-vad`(無ければ Homebrew の whisper.cpp と Silero VAD のモデル `~/Models/whisper/ggml-silero-v5.1.2.bin`、どちらも無ければ音量で切ります))。無ければ macOS の認識を使います
 - MP3 で書き出す場合: Homebrew の `lame`
 
 ## ビルド

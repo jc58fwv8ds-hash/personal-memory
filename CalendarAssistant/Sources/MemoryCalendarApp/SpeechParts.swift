@@ -2,13 +2,27 @@ import Foundation
 import CalendarDomain
 
 /// The parts of a piece to transcribe, from where people speak (2026-10-28). Speech islands come from Silero VAD when
-/// whisper.cpp's whisper-vad-speech-segments and the model are on this Mac (a synthetic conversation with a television
-/// underneath: 10.7% CER), otherwise from the level (13.8%); the old quietest-moment cuts gave 24.0%. Islands are
-/// padded 0.6 s and joined into parts of at most `maxFrames` (SpeechIslands), so no long silence stays inside a part.
+/// it is on this Mac (a synthetic conversation with a television underneath: 10.7% CER), otherwise from the level
+/// (13.8%); the old quietest-moment cuts gave 24.0%. Islands are padded 0.6 s and joined into parts of at most
+/// `maxFrames` (SpeechIslands), so no long silence stays inside a part. That split is what keeps Cohere from filling
+/// long silences with repeated text: on the sparse days 2026-10-30 and 2026-11-10 a whole 10-minute piece wrote
+/// 2.30x and 1.57x the existing characters with 16% and 15% of them in repeated 12-character shingles, while the
+/// VAD parts wrote 0.91x and 0.89x with none repeated (2026-12-15, ~/pm-cohere-vad-trial).
+/// 2026-12-15: the detector is speech.cpp's `vad` (silero-vad-309K-v6.2, `speech pull silero-vad`). The Homebrew
+/// whisper-vad-speech-segments binary stopped loading when its ggml dylib moved, which silently left the level
+/// islands in charge; it stays only as the fallback when speech.cpp's model is not here.
 enum SpeechParts {
     static let sileroModel = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Models/whisper/ggml-silero-v5.1.2.bin")
     static let sileroTool = ["/opt/homebrew/bin/whisper-vad-speech-segments", "/usr/local/bin/whisper-vad-speech-segments"]
         .first { FileManager.default.isExecutableFile(atPath: $0) }
+    static let speechVadModelFile = "silero-vad-309K-v6.2-F32.gguf"
+
+    /// Which detector will run, for the record's engine note; nil when only the level is left.
+    static var vadNote: String? {
+        if LocalRecognizer.tool != nil, LocalRecognizer.find(speechVadModelFile) != nil { return "silero-vad-v6.2" }
+        if sileroTool != nil, FileManager.default.fileExists(atPath: sileroModel.path) { return "silero-v5.1.2" }
+        return nil
+    }
 
     /// `levels`: one value per 100 ms of the piece. Ranges are in those frames.
     static func parts(of url: URL, levels: [Float], minFrames: Int, maxFrames: Int) async -> [Range<Int>] {
@@ -50,22 +64,26 @@ enum SpeechParts {
         return SpeechIslands.islands(levels: levels, threshold: floor + 10, bridgeFrames: 5)
     }
 
-    /// Silero's speech segments (reported in 10 ms units) as 100 ms frames; nil when it cannot run here.
+    /// Silero's speech regions as 100 ms frames; nil when no detector can run here. An empty result is a real
+    /// answer (no speech), not a failure: the caller must not fall back to the level for a silent piece.
     private static func silero(_ url: URL, frames: Int) async -> [Range<Int>]? {
-        guard let tool = sileroTool, FileManager.default.fileExists(atPath: sileroModel.path) else { return nil }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let wav = folder.appendingPathComponent("piece.wav")
             _ = try await run("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", url.path, wav.path])
+            if let tool = LocalRecognizer.tool, let model = LocalRecognizer.find(speechVadModelFile) {
+                let output = try await run(tool, ["vad", model.path, "--format", "text", wav.path], withLog: false)
+                return SpeechIslands.vadRegions(output, frames: frames)
+            }
+            guard let tool = sileroTool, FileManager.default.fileExists(atPath: sileroModel.path) else { return nil }
             let output = try await run(tool, ["-vm", sileroModel.path, "-f", wav.path])
-            let islands = output.matches(of: #/start = ([\d.]+), end = ([\d.]+)/#).compactMap { match -> Range<Int>? in
+            return output.matches(of: #/start = ([\d.]+), end = ([\d.]+)/#).compactMap { match -> Range<Int>? in
                 guard let start = Double(match.1), let end = Double(match.2) else { return nil }
                 let range = Int(start / 10)..<min(frames, Int((end / 10).rounded(.up)))
                 return range.isEmpty ? nil : range
             }
-            return islands
         } catch {
             return nil
         }

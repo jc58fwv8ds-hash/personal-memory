@@ -83,8 +83,9 @@ struct PieceTranscription: Codable, Equatable, Sendable {
             PieceTranscription.Phrase(start: phrase.start, end: phrase.end, text: phrase.text, speaker: phrase.speaker,
                                       others: index < others.count && !others[index].isEmpty ? others[index] : nil, alternative: phrase.alternative)
         }
-        result.engine = [method == LocalRecognizer.first?.rawValue ? LocalRecognizer.engineNote : method, SpeechParts.sileroTool != nil && FileManager.default.fileExists(atPath: SpeechParts.sileroModel.path)
-                         ? "silero-v5.1.2" : "level-islands", "macOS " + ProcessInfo.processInfo.operatingSystemVersionString].joined(separator: "; ")
+        result.engine = [method == LocalRecognizer.first?.rawValue ? LocalRecognizer.engineNote : method,
+                         SpeechParts.vadNote ?? "level-islands",
+                         "macOS " + ProcessInfo.processInfo.operatingSystemVersionString].joined(separator: "; ")
         result.transcribedAt = Date()
         return result
     }
