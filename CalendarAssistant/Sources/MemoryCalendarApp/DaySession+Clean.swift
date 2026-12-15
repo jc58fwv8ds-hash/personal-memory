@@ -2,9 +2,9 @@ import Foundation
 import CryptoKit
 import CalendarDomain
 
-/// The readable record (清書): for each transcribed piece, the local model reads Apple's transcript and, when
-/// a second local recognizer is on this Mac, that one too, and writes paragraphs a person can read later (2026-10-28).
-/// The Whisper second pass was removed 2026-12-15 (unused; whisper-cli was broken); Haas stays as fallback.
+/// The readable record (清書): for each transcribed piece, the local model reads Cohere's verbatim transcript
+/// and, when Haas is on this Mac, its hearing too (proper-noun cross-check only), and writes paragraphs a
+/// person can read later (2026-10-28). The Whisper second pass was removed 2026-12-15.
 /// The transcripts are never changed; a piece re-transcribed later gets a new record.
 extension DaySession {
     /// Only records made from the transcripts the pieces have now (2026-11-01): on 10/27 ten pieces showed records from
@@ -70,10 +70,10 @@ extension DaySession {
             let missing = Set(try cleanBook.missing(sources.map { ($0.piece.chunkID, Self.digest($0.text)) }, day: day.day))
             let todo = sources.filter { missing.contains($0.piece.chunkID) }
             guard !todo.isEmpty else { message = "この日の清書はすべてできています。"; return }
-            // The second opinion is another recognizer than the one that wrote the transcript: Haas when parakeet wrote it
-            // (2026-11-01), Apple's when Haas or Cohere did (Haas's role beyond fallback is undecided, 2026-12-15),
-            let localFirst = LocalRecognizer.first != nil
-            let second = localFirst
+            // The second opinion is Haas, cross-checking proper nouns only (2026-12-15); it never replaces
+            // Cohere's transcript. When Haas is absent the clean record is made from the transcript alone and
+            // the message says so instead of silently dropping the cross-check.
+            let second = LocalRecognizer.second != nil
             var failed = 0
             let began = Date()
             for (index, item) in todo.enumerated() {
@@ -101,13 +101,14 @@ extension DaySession {
                         paragraphs += try await LocalCleanService().paragraphs(apple: batch.primary, kotoba: batch.second, scene: sceneNote, model: model)
                     }
                     clean = try cleanBook.record(CleanPiece(start: item.piece.start, paragraphs: paragraphs,
-                                                            model: model + (kotoba.isEmpty ? "" : " + " + (LocalRecognizer.second?.rawValue ?? "apple-speech-transcriber")),
+                                                            model: model + (kotoba.isEmpty ? "" : " + haas-ja-v1.0(固有名詞の裏取り)"),
                                                             sourceDigest: Self.digest(item.text)), id: item.piece.chunkID, day: day.day)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failed += 1 }
             }
-            message = failed == 0 ? "この日の清書ができました。数字が書き起こしに無い段落には「(要確認)」が付いています。"
-                : "\(todo.count - failed)件を清書し、\(failed)件はできませんでした。もう一度押すと残りだけ行います。"
+            message = (failed == 0 ? "この日の清書ができました。数字が書き起こしに無い段落には「(要確認)」が付いています。"
+                : "\(todo.count - failed)件を清書し、\(failed)件はできませんでした。もう一度押すと残りだけ行います。")
+                + (second ? "" : "Haasが無いため固有名詞の裏取りなしで作りました。")
         }
     }
 

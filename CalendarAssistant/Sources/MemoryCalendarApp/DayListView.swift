@@ -7,9 +7,36 @@ struct DayListView: View {
     @Bindable var session: DaySession
     @ObservedObject var receiver: NearbyChunkReceiver
     let model: String
+    @State private var query = ""
+    @State private var hits: [TranscriptSearch.Hit] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                TextField("過去の発話を検索(語句・話者2 のように話者も指定できます)", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { hits = session.search(query) }
+                Button("検索", systemImage: "magnifyingglass") { hits = session.search(query) }
+                    .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if !hits.isEmpty {
+                Text("検索結果 \(hits.count)件(新しい順)").font(.headline)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(hits.enumerated()), id: \.offset) { _, hit in
+                            Button {
+                                session.select(hit.day)
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(hit.day, format: .dateTime.month().day().weekday()).monospacedDigit()
+                                    Text(hit.source.rawValue).font(.caption).foregroundStyle(.secondary)
+                                    Text(hit.line).lineLimit(2).multilineTextAlignment(.leading)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 160).padding(8).overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+            }
             if session.days.isEmpty {
                 ContentUnavailableView("まだ録音が届いていません", systemImage: "applewatch",
                     description: Text("Watchで録音すると、iPhoneを通してこのMacに届き、日ごとにまとまります。下の「iPhoneとの接続」を確かめてください。"))
@@ -105,9 +132,12 @@ private struct DayDetail: View {
             ForEach(session.auditNotes, id: \.self) { note in
                 Label(note, systemImage: "waveform.badge.exclamationmark").foregroundStyle(.red).font(.callout)
             }
+            ForEach(session.routeNotes, id: \.self) { note in
+                Label(note, systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.orange).font(.callout)
+            }
             if session.legacyPieces > 0 || !session.suspectPieces.isEmpty {
                 HStack(alignment: .top) {
-                    Label((session.legacyPieces > 0 ? "より正確な方式で書き起こし直せる区切りが\(session.legacyPieces)件あります(このMacで最も正確な方式: \(DaySession.bestMethod == "speech-transcriber" ? "Appleの音声認識" : DaySession.bestMethod)、話者の区別つき)。" : "")
+                    Label((session.legacyPieces > 0 ? "より正確な方式で書き起こし直せる区切りが\(session.legacyPieces)件あります(このMacで最も正確な方式: \(DaySession.bestMethod)、話者の区別つき)。" : "")
                           + (session.suspectPieces.isEmpty ? "" : "話していた時間のわりに文字が少ない区切り: " + session.suspectPieces.map { $0.start.formatted(date: .omitted, time: .shortened) }.joined(separator: "、")),
                           systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
                     Spacer()

@@ -54,6 +54,15 @@ import SessionDomain
 
     var day: RecordingDay<SessionChunkReceipt>? { days.first { $0.day == selected } }
 
+    /// Loop repairs and route failures recorded for the selected day's pieces (2026-12-15), shown, not hidden.
+    var routeNotes: [String] {
+        (day?.pieces ?? []).flatMap { piece in
+            (coverage[piece.chunkID.uuidString]?.routeNotes ?? []).map {
+                "\(piece.start.formatted(date: .omitted, time: .shortened))からの区切り: \($0)"
+            }
+        }
+    }
+
     var transcriptText: String { ReplacementDictionary.apply(DayTranscriptBook.text(of: transcript, timeZone: .current), Self.replacements).text }
 
     func audioDeleted(_ day: RecordingDay<SessionChunkReceipt>) -> Bool {
@@ -97,7 +106,7 @@ import SessionDomain
     }
 
     /// The most accurate recognizer on this Mac (eval/asr, 2026-11-01): pieces written by another can be redone.
-    static var bestMethod: String { LocalRecognizer.first?.rawValue ?? "speech-transcriber" }
+    static var bestMethod: String { LocalRecognizer.first?.rawValue ?? "cohere-transcribe-2.0(不在)" }
 
     /// `again`: transcribe every piece with audio, replacing earlier text (the older method dropped words).
     func transcribeDay(again: Bool = false) {
