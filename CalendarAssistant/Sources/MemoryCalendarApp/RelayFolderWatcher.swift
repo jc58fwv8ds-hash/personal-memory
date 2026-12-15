@@ -70,9 +70,25 @@ final class RelayFolderWatcher: ObservableObject {
                 do { try receiver.importBundle(file, named: file.lastPathComponent); imported += 1 }
                 catch { failed.insert(file.lastPathComponent) }   // A broken piece is reported once, not retried every 20 s.
             }
+            // 2026-11-23: the iPhone's own recordings of the same times, used stretch by stretch where they heard more (MicChoice).
+            let phone = PhoneRecordings.shared
+            let phoneFolder = folder.appendingPathComponent("iPhone録音", isDirectory: true)
+            let phoneScan = try RelayFolder.scan(phoneFolder, imported: Set(phone.receipts.map(\.chunkID)))
+            for placeholder in phoneScan.notDownloaded {
+                let name = String(placeholder.lastPathComponent.dropFirst().dropLast(".icloud".count))
+                try? FileManager.default.startDownloadingUbiquitousItem(at: phoneFolder.appendingPathComponent(name))
+            }
+            var phoneImported = 0
+            for file in phoneScan.ready where !failed.contains("iPhone/" + file.lastPathComponent) {
+                do { try phone.importBundle(file); phoneImported += 1 }
+                catch { failed.insert("iPhone/" + file.lastPathComponent) }
+            }
             var parts = ["「\(folder.lastPathComponent)」を確認しました。"]
             if imported > 0 { parts.append("\(imported)件を取り込みました。") }
-            if !scan.notDownloaded.isEmpty { parts.append("iCloudからダウンロード中: \(scan.notDownloaded.count)件。") }
+            if phoneImported > 0 { parts.append("iPhoneの録音を\(phoneImported)件取り込みました。") }
+            if !scan.notDownloaded.isEmpty || !phoneScan.notDownloaded.isEmpty {
+                parts.append("iCloudからダウンロード中: \(scan.notDownloaded.count + phoneScan.notDownloaded.count)件。")
+            }
             if !failed.isEmpty { parts.append("確かめられなかった録音: \(failed.count)件(取り込んでいません)。") }
             status = parts.joined(separator: " ")
         } catch {

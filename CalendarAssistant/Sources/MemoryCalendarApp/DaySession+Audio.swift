@@ -62,8 +62,10 @@ extension DaySession {
         (try? JSONDecoder().decode([String: PieceTranscription].self, from: Data(contentsOf: coverageFile(day)))) ?? [:]
     }
 
-    func saveCoverage(_ day: Date) throws {
+    func saveCoverage(_ day: Date) throws { try saveCoverage(coverage, day) }
+
+    func saveCoverage(_ value: [String: PieceTranscription], _ day: Date) throws {
         try FileManager.default.createDirectory(at: coverageDirectory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(coverage).write(to: coverageFile(day), options: .atomic)
+        try JSONEncoder().encode(value).write(to: coverageFile(day), options: .atomic)
     }
 }

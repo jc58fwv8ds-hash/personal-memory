@@ -3,7 +3,8 @@ import CryptoKit
 import CalendarDomain
 
 /// The readable record (清書): for each transcribed piece, the local model reads Apple's transcript and, when
-/// Whisper (large-v3, else kotoba-whisper) is on this Mac, a second one, and writes paragraphs a person can read later (2026-10-28).
+/// a second local recognizer is on this Mac, that one too, and writes paragraphs a person can read later (2026-10-28).
+/// The Whisper second pass was removed 2026-12-15 (unused; whisper-cli was broken); Haas stays as fallback.
 /// The transcripts are never changed; a piece re-transcribed later gets a new record.
 extension DaySession {
     /// Only records made from the transcripts the pieces have now (2026-11-01): on 10/27 ten pieces showed records from
@@ -70,9 +71,9 @@ extension DaySession {
             let todo = sources.filter { missing.contains($0.piece.chunkID) }
             guard !todo.isEmpty else { message = "この日の清書はすべてできています。"; return }
             // The second opinion is another recognizer than the one that wrote the transcript: Haas when parakeet wrote it
-            // (2026-11-01), Apple's when Haas did, otherwise Whisper.
+            // (2026-11-01), Apple's when Haas or Cohere did (Haas's role beyond fallback is undecided, 2026-12-15),
             let localFirst = LocalRecognizer.first != nil
-            let second = localFirst || WhisperTranscriber.available
+            let second = localFirst
             var failed = 0
             let began = Date()
             for (index, item) in todo.enumerated() {
@@ -81,14 +82,10 @@ extension DaySession {
                 let left = index == 0 ? "" : "・残り約\(Int(Date().timeIntervalSince(began) / Double(index) * Double(todo.count - index) / 60) + 1)分"
                 message = "ローカルAIが清書しています(\(index + 1)/\(todo.count)\(left))。\(second ? "2つの書き起こしを突き合わせています。" : "")このMacの外には送りません。"
                 do {
-                    // The end of the previous piece's record tells kotoba-whisper what came before (PromptContext).
-                    let previous = clean.pieces.values.filter { $0.start < item.piece.start }.max { $0.start < $1.start }
-                    let prompt = previous.map { PromptContext.tail($0.paragraphs.map { "[\($0.time)] \($0.text)" }.joined(separator: "\n")) } ?? ""
                     let audio = receiver.audioURL(for: item.piece)
                     let kotobaRaw: String
                     if !second || receiver.isRetired(item.piece.chunkID) { kotobaRaw = "" }
-                    else if localFirst { kotobaRaw = await WholePieceTranscriber().secondText(audio, start: item.piece.start) }
-                    else { kotobaRaw = (try? await WhisperTranscriber().transcribe(audio, start: item.piece.start, prompt: prompt)) ?? "" }
+                    else { kotobaRaw = await WholePieceTranscriber().secondText(audio, start: item.piece.start) }
                     var notes: [String] = []
                     let apple = cleanInput(item.text, notes: &notes)
                     let kotoba = cleanInput(kotobaRaw, notes: &notes)
@@ -104,7 +101,7 @@ extension DaySession {
                         paragraphs += try await LocalCleanService().paragraphs(apple: batch.primary, kotoba: batch.second, scene: sceneNote, model: model)
                     }
                     clean = try cleanBook.record(CleanPiece(start: item.piece.start, paragraphs: paragraphs,
-                                                            model: model + (kotoba.isEmpty ? "" : " + " + (localFirst ? (LocalRecognizer.second?.rawValue ?? "apple-speech-transcriber") : WhisperTranscriber.name)),
+                                                            model: model + (kotoba.isEmpty ? "" : " + " + (LocalRecognizer.second?.rawValue ?? "apple-speech-transcriber")),
                                                             sourceDigest: Self.digest(item.text)), id: item.piece.chunkID, day: day.day)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failed += 1 }

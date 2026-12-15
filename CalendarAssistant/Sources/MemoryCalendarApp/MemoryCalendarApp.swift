@@ -134,6 +134,19 @@ struct CalendarWorkspaceView: View {
         .onAppear {
             if relay == nil { relay = RelayFolderWatcher(receiver: nearby) }
             if daySession == nil { daySession = DaySession(receiver: nearby) }
+            // `--with-phone`: the same wait, then the iPhone's recordings are matched to every day (2026-11-23, MicChoice).
+            let all = CommandLine.arguments.contains("--transcribe-all"), phone = CommandLine.arguments.contains("--with-phone")
+            if all || phone, let relay, let daySession {
+                Task { @MainActor in
+                    var last = -1
+                    for _ in 0..<20 where nearby.savedChunks.count + PhoneRecordings.shared.receipts.count != last {
+                        last = nearby.savedChunks.count + PhoneRecordings.shared.receipts.count
+                        relay.check()
+                        try? await Task.sleep(for: .seconds(30))
+                    }
+                    if all { daySession.transcribeAllDays() } else { daySession.mergePhoneAllDays() }
+                }
+            }
         }
         // 2026-10-26: pieces arriving from the iPhone are no longer opened and transcribed one by one here;
         // they join their day in 日ごと, where the whole day is transcribed on request.

@@ -8,7 +8,7 @@ import SessionDomain
 /// save the ones the user confirms, and optionally delete the day's audio from this Mac.
 @MainActor @Observable final class DaySession {
     var selected: Date?
-    private(set) var transcript = DayTranscript()
+    var transcript = DayTranscript()
     private(set) var suggestions: [ItemSuggestion] = []
     /// Transcribed pieces per day, for the day buttons.
     private(set) var transcribedByDay: [Date: Int] = [:]
@@ -20,8 +20,9 @@ import SessionDomain
     var confirmingRetranscribe = false
     private var operation: Task<Void, Never>?
     private let transcripts: DayTranscriptBook
+    var transcriptBook: DayTranscriptBook { transcripts }
     private let suggestionBook: DaySuggestionBook
-    private let transcriber = WholePieceTranscriber()
+    let transcriber = WholePieceTranscriber()
     /// How each piece of the selected day was transcribed and whether words may be missing (2026-10-27).
     var coverage: [String: PieceTranscription] = [:]
     let coverageDirectory: URL
@@ -101,8 +102,12 @@ import SessionDomain
     /// `again`: transcribe every piece with audio, replacing earlier text (the older method dropped words).
     func transcribeDay(again: Bool = false) {
         guard let day else { return }
-        let pieces = day.pieces.filter { !receiver.isRetired($0.chunkID) }
-        run { [self] in
+        run { [self] in try await transcribe(day, again: again) }
+    }
+
+    /// The work of 「この日を文字起こし」 / 「やり直す」 for one day (also run for every day by transcribeAllDays).
+    func transcribe(_ day: RecordingDay<SessionChunkReceipt>, again: Bool) async throws {
+            let pieces = day.pieces.filter { !receiver.isRetired($0.chunkID) }
             // 2026-11-01: redoing skips the pieces the user corrected by hand.
             let missing = again ? Set(try transcripts.redoable(pieces.map(\.chunkID), day: day.day))
                 : Set(try transcripts.missing(pieces.map(\.chunkID), day: day.day))
@@ -117,10 +122,13 @@ import SessionDomain
                 message = "Mac内で文字起こししています(\(index + 1)/\(todo.count)\(left))。録音は外部へ送りません。"
                 do {
                     let result = try await transcriber.transcribe(receiver.audioURL(for: piece), start: piece.start)
-                    transcript = try transcripts.record(result.text, piece: piece.chunkID, start: piece.start, day: day.day)
+                    let saved0 = try transcripts.record(result.text, piece: piece.chunkID, start: piece.start, day: day.day)
+                    if selected == day.day { transcript = saved0 }
                     var saved = result; saved.text = ""
-                    coverage[piece.chunkID.uuidString] = saved
-                    try saveCoverage(day.day)
+                    var dayCoverage = selected == day.day ? coverage : loadCoverage(day.day)
+                    dayCoverage[piece.chunkID.uuidString] = saved
+                    if selected == day.day { coverage = dayCoverage }
+                    try saveCoverage(dayCoverage, day.day)
                 } catch is CancellationError { throw CancellationError() }
                 catch { failed += 1 }
             }
@@ -129,7 +137,6 @@ import SessionDomain
             message = (failed == 0 ? "この日の文字起こしができました。" : "\(todo.count - failed)件を文字起こしし、\(failed)件はできませんでした。もう一度押すと残りだけやり直します。")
                 + (suspects > 0 ? "話していた時間のわりに文字の少ない区切りが\(suspects)件あります(取りこぼしの疑い)。" : "")
                 + (failed == 0 ? "「項目に分けて提案」でカレンダーとメモの候補を作れます。" : "")
-        }
     }
 
     /// The local model sorts the day's transcript into calendar events and memos, an hour or so at a time.

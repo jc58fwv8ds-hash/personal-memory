@@ -34,6 +34,11 @@ struct PieceTranscription: Codable, Equatable, Sendable {
     /// Recognizer, voice detector and OS that produced it, for comparing runs later.
     var engine: String? = nil
     var transcribedAt: Date? = nil
+    /// 2026-11-23 (MicChoice): stretches of 30 s taken from the iPhone, out of the stretches where either device heard
+    /// something; and the Watch's own phrases, kept when any stretch came from the iPhone.
+    var phoneStretches: Int? = nil
+    var heardStretches: Int? = nil
+    var watchPhrases: [Phrase]? = nil
 
     struct Phrase: Codable, Equatable, Sendable {
         var start: Double; var end: Double; var text: String; var speaker: Int? = nil
@@ -53,8 +58,8 @@ struct PieceTranscription: Codable, Equatable, Sendable {
         var heard: [TranscriptAssembler.Phrase] = []
         var others: [[String: String]] = []
         if let recognizer = LocalRecognizer.first, let parts = try? await recognizer.heard(url, with: LocalRecognizer.hearers) {
-            // 2026-11-01: parakeet, else Haas, with speakers and the other recognizers' hearing (LocalRecognizer);
-            // Apple's below stays the fallback.
+            // 2026-12-15: Cohere Transcribe 2, else parakeet, else Haas (LocalRecognizer); Apple's below
+            // stays the fallback.
             heard = parts.map(\.phrase)
             others = parts.map(\.others)
             text = TranscriptAssembler.lines(heard, pieceStart: start, timeZone: .current)
@@ -85,7 +90,8 @@ struct PieceTranscription: Codable, Equatable, Sendable {
     }
 
     /// The second recognizer alone, as "[HH:mm] text" lines, for the readable record: Haas when parakeet wrote the
-    /// transcript (2026-11-01), otherwise Apple's. Empty where neither is available.
+    /// transcript (2026-11-01), otherwise Apple's (also while Cohere writes it: Haas's role beyond fallback is
+    /// undecided, 2026-12-15). Empty where neither is available.
     func secondText(_ url: URL, start: Date) async -> String {
         if let second = LocalRecognizer.second, let heard = try? await second.phrases(url) {
             return TranscriptAssembler.lines(heard, pieceStart: start, timeZone: .current)
